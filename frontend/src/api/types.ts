@@ -422,3 +422,21 @@ export interface MonthlyReport {
   upcoming_recurring: RecurringSeries[]
   trend: TrendPoint[]
 }
+
+export interface BuildInfo {
+  version: string
+  build: number
+  commit: string
+  dirty: boolean
+  built_at: string
+}
+
+export interface VersionInfo {
+  source: { build: number | null; commit: string | null; dirty: boolean }
+  frontend: BuildInfo | null
+  frontend_stale: boolean
+  frontend_source_changed_at: string | null
+  backend_stale: boolean
+  backend_source_changed_at: string | null
+  backend_started_at: string | null
+}

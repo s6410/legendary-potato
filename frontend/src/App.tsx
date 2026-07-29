@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 import { useLinkSuggestions } from './api/hooks'
 import { CommandPalette } from './components/CommandPalette'
+import { VersionBadge } from './components/VersionBadge'
 import { setTheme, useTheme } from './lib/theme'
 
 const NAV = [
@@ -67,6 +68,7 @@ export default function App() {
           >
             {mode === 'dark' ? '☀ Ljust läge' : '☾ Mörkt läge'}
           </button>
+          <VersionBadge />
         </div>
       </aside>
       <main className="min-w-0 flex-1 px-6 py-6 lg:px-8">
