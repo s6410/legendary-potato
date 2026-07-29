@@ -11,6 +11,7 @@ import { HouseholdPage } from './pages/Household'
 import { YearlyReportPage } from './pages/YearlyReport'
 import { ImportHistoryPage } from './pages/ImportHistory'
 import { ImportPage } from './pages/Import'
+import { NetWorthPage } from './pages/NetWorth'
 import { OverviewPage } from './pages/Overview'
 import { RefundsPage } from './pages/Refunds'
 import { ReportPage } from './pages/Report'
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
       { path: 'rapport/ar/:year', element: <YearlyReportPage /> },
       { path: 'rapport/:month', element: <ReportPage /> },
       { path: 'sparande', element: <SavingsPage /> },
+      { path: 'formogenhet', element: <NetWorthPage /> },
       { path: 'installningar', element: <SettingsPage /> },
     ],
   },

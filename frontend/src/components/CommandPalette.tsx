@@ -53,6 +53,7 @@ export function CommandPalette() {
       { id: 'hushall', label: 'Gå till Hushåll', keywords: 'hushåll medlem vem avräkning', run: go('/hushall') },
       { id: 'budget', label: 'Gå till Budget', keywords: 'budget', run: go('/budget') },
       { id: 'sparande', label: 'Gå till Sparande', keywords: 'sparande drift rebalansering', run: go('/sparande') },
+      { id: 'formogenhet', label: 'Gå till Förmögenhet', keywords: 'förmögenhet netto lån bolån skuld saldo', run: go('/formogenhet') },
       { id: 'rapport', label: 'Öppna Månadsrapport', keywords: 'rapport månad', run: go('/rapport') },
       {
         id: 'arsrapport',

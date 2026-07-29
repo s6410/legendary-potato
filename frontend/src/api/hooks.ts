@@ -18,8 +18,10 @@ import type {
   ImportPreview,
   InspectResult,
   LinkSuggestion,
+  Loan,
   Merchant,
   MonthlyReport,
+  NetWorth,
   RecurringSeries,
   Rule,
   SavingsAccount,
@@ -113,6 +115,15 @@ export const useDrift = () =>
 
 export const useTargets = () =>
   useQuery({ queryKey: ['savings', 'targets'], queryFn: () => get<Target[]>('/savings/targets') })
+
+export const useNetWorth = (months = 24) =>
+  useQuery({
+    queryKey: ['net-worth', months],
+    queryFn: () => get<NetWorth>('/insights/net-worth', { months }),
+  })
+
+export const useLoans = () =>
+  useQuery({ queryKey: ['loans'], queryFn: () => get<Loan[]>('/loans') })
 
 export const useSettings = () =>
   useQuery({
