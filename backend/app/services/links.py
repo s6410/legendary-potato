@@ -2,6 +2,8 @@
 
 Återbetalningar: exakt motsatt belopp, samma konto, ≤45 dagar isär.
 score = 0.55·handlarlikhet + 0.30·närhet i tid + 0.15·bonus för större belopp.
+Saknas textlikhet helt räcker ett större belopp som kommer tillbaka inom ett par
+veckor — banker skriver ofta återbetalningen med en helt annan text än köpet.
 Förslag skapas vid score ≥ 0.55 och bekräftas/avfärdas av användaren.
 
 Överföringar: motsatt belopp mellan OLIKA konton inom 4 dagar.
@@ -20,6 +22,11 @@ REFUND_WINDOW_DAYS = 45
 TRANSFER_WINDOW_DAYS = 4
 SCORE_THRESHOLD = 0.55
 LOOKBACK_DAYS = 90
+
+# Utan textlikhet krävs både närhet i tid och ett belopp som sällan möts av en
+# slump — annars skulle varje par av runda småbelopp bli ett förslag.
+UNTEXTED_WINDOW_DAYS = 14
+UNTEXTED_MIN_ORE = 20_000
 
 _TRANSFER_HINTS = ("överföring", "overforing", "betalning", "insättning", "uttag", "till konto", "från konto")
 
@@ -41,9 +48,14 @@ def merchant_similarity(a: str, b: str) -> float:
 
 def refund_score(txn_a: Transaction, txn_b: Transaction) -> float:
     sim = merchant_similarity(txn_a.description_norm, txn_b.description_norm)
-    if sim == 0.0:
-        return 0.0
     days = _days_between(txn_a.booked_date, txn_b.booked_date)
+    if sim == 0.0:
+        # "ÅTERBETALNING", inlösande bank eller butikens clearingnamn — texten
+        # matchar inte köpet, men beloppet gör det. Ge ett svagt förslag som
+        # alltid hamnar efter textträffarna i listan.
+        if days > UNTEXTED_WINDOW_DAYS or abs(txn_a.amount_ore) < UNTEXTED_MIN_ORE:
+            return 0.0
+        return SCORE_THRESHOLD + 0.05 * (1.0 - days / UNTEXTED_WINDOW_DAYS)
     recency = max(0.0, 1.0 - days / REFUND_WINDOW_DAYS)
     rarity = 0.15 if abs(txn_a.amount_ore) >= 20000 else 0.0
     return min(1.0, 0.55 * sim + 0.30 * recency + rarity)

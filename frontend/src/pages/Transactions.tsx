@@ -14,6 +14,7 @@ export function TransactionsPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [categorizing, setCategorizing] = useState<Txn[] | null>(null)
   const [settingMember, setSettingMember] = useState<number[] | null>(null)
+  const [linking, setLinking] = useState<Txn[] | null>(null)
   const [page, setPage] = useState(1)
 
   const filters = useMemo(() => {
@@ -45,6 +46,12 @@ export function TransactionsPage() {
 
   const rows = data?.rows ?? []
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id))
+  const selectedRows = rows.filter((r) => selected.has(r.id))
+  // Ett par kvittas i sin helhet, så det måste vara exakt två rader som tar ut varandra.
+  const pairable =
+    selectedRows.length === 2 &&
+    selectedRows[0].amount_ore !== 0 &&
+    selectedRows[0].amount_ore === -selectedRows[1].amount_ore
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1
 
   const exportUrl = useMemo(() => {
@@ -157,6 +164,20 @@ export function TransactionsPage() {
           >
             Sätt medlem …
           </button>
+          {selected.size >= 2 && (
+            <button
+              onClick={() => setLinking(selectedRows)}
+              disabled={!pairable}
+              title={
+                pairable
+                  ? undefined
+                  : 'Markera exakt två rader som tar ut varandra — utgiften och återbetalningen.'
+              }
+              className="rounded-lg border border-baseline px-3 py-1.5 hover:bg-grid disabled:opacity-50"
+            >
+              ⇄ Koppla som återbetalning …
+            </button>
+          )}
           <button onClick={() => setSelected(new Set())} className="text-ink-2 hover:underline">
             Avmarkera
           </button>
@@ -260,6 +281,15 @@ export function TransactionsPage() {
           }}
         />
       )}
+      {linking && (
+        <LinkDialog
+          txns={linking}
+          onClose={() => {
+            setLinking(null)
+            setSelected(new Set())
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -317,6 +347,85 @@ function MemberDialog({
           </button>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+function LinkDialog({ txns, onClose }: { txns: Txn[]; onClose: () => void }) {
+  const [a, b] = txns
+  const sameAccount = a.account_id === b.account_id
+  const [kind, setKind] = useState<'refund' | 'transfer'>(sameAccount ? 'refund' : 'transfer')
+  const [done, setDone] = useState(false)
+  const mutation = useApiMutation(
+    () => api.send('POST', '/links', { txn_a_id: a.id, txn_b_id: b.id, kind }),
+    () => setDone(true),
+  )
+
+  return (
+    <Modal title="Koppla ihop två transaktioner" onClose={onClose}>
+      {done ? (
+        <div className="text-sm">
+          <p className="text-ink-2">
+            Paret är kopplat och räknas nu bort ur statistiken. Du hittar det under{' '}
+            <span className="font-medium">Återbetalningar</span>, där kopplingen också kan tas bort
+            igen.
+          </p>
+          <div className="mt-4 flex justify-end">
+            <button
+              onClick={onClose}
+              className="rounded-lg bg-accent px-4 py-2 font-medium text-white hover:opacity-90"
+            >
+              Klart
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 text-sm">
+          <div className="rounded-lg bg-grid/60 p-3">
+            {txns.map((t) => (
+              <div key={t.id} className="flex items-center justify-between gap-3">
+                <span className="truncate">
+                  <span className="text-muted">{formatDate(t.booked_date)}</span> {t.description}
+                  <span className="ml-1 text-xs text-muted">({t.account_name})</span>
+                </span>
+                <AmountText ore={t.amount_ore} className="shrink-0" decimals />
+              </div>
+            ))}
+          </div>
+          <label className="flex flex-col gap-1">
+            Typ av par
+            <select value={kind} onChange={(e) => setKind(e.target.value as 'refund' | 'transfer')}>
+              <option value="refund">⇄ Återbetalning (köp som kommit tillbaka)</option>
+              <option value="transfer">⇅ Överföring mellan egna konton</option>
+            </select>
+          </label>
+          <p className="text-xs text-muted">
+            Båda transaktionerna räknas bort ur statistiken, så att ett återköp inte ser ut som
+            både utgift och inkomst.
+            {sameAccount && kind === 'transfer' && (
+              <> Observera att raderna ligger på samma konto — vanligtvis är det en återbetalning.</>
+            )}
+          </p>
+          {mutation.isError && (
+            <p className="text-xs text-bad">{(mutation.error as Error).message}</p>
+          )}
+          <div className="mt-2 flex justify-end gap-3">
+            <button
+              onClick={onClose}
+              className="rounded-lg border border-baseline px-4 py-2 hover:bg-grid"
+            >
+              Avbryt
+            </button>
+            <button
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate(undefined)}
+              className="rounded-lg bg-accent px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+            >
+              Koppla ihop
+            </button>
+          </div>
+        </div>
+      )}
     </Modal>
   )
 }

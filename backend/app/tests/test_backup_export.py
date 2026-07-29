@@ -4,9 +4,41 @@ from __future__ import annotations
 import csv
 import io
 import sqlite3
+from pathlib import Path
 
 from app.db.models import Account, Category, ImportBatch, ImportFormatProfile, Transaction
+from app.services import backup as backup_service
 from app.services.normalize import normalize_description
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def make_swedbank_profile(client) -> int:
+    """Konto + importprofil för swedbank.csv via API:t — som en riktig första import."""
+    account_id = client.post("/api/accounts", json={"name": "Lönekonto"}).json()["id"]
+    data = (FIXTURES / "swedbank.csv").read_bytes()
+    insp = client.post(
+        "/api/import/inspect", files={"file": ("swedbank.csv", data)}
+    ).json()["inspection"]
+    res = client.post(
+        "/api/import/profiles",
+        json={
+            "fingerprint": insp["fingerprint"],
+            "name": "Swedbank",
+            "file_type": insp["file_type"],
+            "column_mapping": insp["suggested_mapping"],
+            "default_account_id": account_id,
+            "delimiter": insp["delimiter"],
+            "encoding": insp["encoding"],
+            "decimal_separator": insp["suggested_decimal_separator"],
+            "thousands_separator": insp["suggested_thousands_separator"],
+            "date_format": insp["suggested_date_format"],
+            "header_row_index": insp["header_row_index"],
+            "invert_sign": insp["suggested_invert_sign"],
+        },
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
 
 
 def _seed(db, n_txns=2):
@@ -91,6 +123,83 @@ class TestBackup:
         conn = sqlite3.connect(f)
         assert conn.execute("SELECT count(*) FROM transactions").fetchone()[0] == 2
         conn.close()
+
+
+class TestAutoBackupAfterImport:
+    """Efter varje import tas en kopia till den mapp som redan är vald."""
+
+    def _import(self, client, profile_id: int):
+        data = (FIXTURES / "swedbank.csv").read_bytes()
+        res = client.post(
+            "/api/import/commit",
+            files={"file": ("swedbank.csv", data)},
+            data={"profile_id": str(profile_id)},
+        )
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    def test_no_directory_set_means_no_backup(self, client):
+        profile_id = make_swedbank_profile(client)
+        assert self._import(client, profile_id)["backup"] is None
+
+    def test_import_backs_up_to_configured_directory(self, client, tmp_path):
+        target_dir = tmp_path / "dropbox"
+        client.post("/api/backup", json={"directory": str(target_dir)})
+        profile_id = make_swedbank_profile(client)
+
+        body = self._import(client, profile_id)
+        backup = body["backup"]
+        assert backup["ok"] is True
+        assert backup["kind"] == "import"
+        assert Path(backup["path"]).parent == target_dir
+
+        # kopian innehåller raderna från importen som just kördes
+        conn = sqlite3.connect(backup["path"])
+        assert conn.execute("SELECT count(*) FROM transactions").fetchone()[0] == body["inserted"]
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        conn.close()
+
+        info = client.get("/api/backup/info").json()
+        assert info["last_backup_path"] == backup["path"]
+        assert info["last_backup_kind"] == "import"
+
+    def test_second_import_same_second_gets_its_own_file(self, client, tmp_path):
+        target_dir = tmp_path / "dropbox"
+        client.post("/api/backup", json={"directory": str(target_dir)})
+        profile_id = make_swedbank_profile(client)
+
+        first = self._import(client, profile_id)["backup"]["path"]
+        # samma fil igen: allt är dubbletter, men kopian ska ändå tas och inte krocka
+        second = self._import(client, profile_id)["backup"]["path"]
+        assert first != second
+        assert len(list(target_dir.glob("kassaboken-backup-*.db"))) == 3  # + den manuella
+
+    def test_can_be_switched_off(self, client, tmp_path):
+        client.post("/api/backup", json={"directory": str(tmp_path / "dropbox")})
+        res = client.put("/api/backup/after-import", json={"enabled": False})
+        assert res.status_code == 200
+        assert client.get("/api/backup/info").json()["backup_after_import"] is False
+
+        profile_id = make_swedbank_profile(client)
+        assert self._import(client, profile_id)["backup"] is None
+
+        client.put("/api/backup/after-import", json={"enabled": True})
+        assert client.get("/api/backup/info").json()["backup_after_import"] is True
+
+    def test_failed_backup_does_not_fail_the_import(self, client, tmp_path, monkeypatch):
+        client.post("/api/backup", json={"directory": str(tmp_path / "dropbox")})
+        profile_id = make_swedbank_profile(client)
+
+        def _boom(*_args, **_kwargs):
+            raise OSError("disken är full")
+
+        monkeypatch.setattr(backup_service, "vacuum_into", _boom)
+        body = self._import(client, profile_id)
+
+        assert body["inserted"] == 4  # importen gick igenom …
+        assert body["backup"]["ok"] is False  # … men kopian uteblev, och det syns
+        assert "disken är full" in body["backup"]["error"]
+        assert client.get("/api/transactions").json()["total"] == 4
 
 
 class TestEraExport:

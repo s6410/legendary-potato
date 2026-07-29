@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import tempfile
-from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -11,65 +10,23 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..db.models import Setting
 from ..deps import get_db
+from ..services import backup as backup_service
 
 router = APIRouter(prefix="/backup", tags=["backup"])
 
 
-def _backup_filename() -> str:
-    return f"kassaboken-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
-
-
-def _vacuum_into(db: Session, target: Path) -> None:
-    """Skriv en konsistent ögonblicksbild av databasen till `target`.
-
-    VACUUM INTO ger en komplett, komprimerad kopia som är säker även när
-    databasen körs i WAL-läge, och kopian är en vanlig SQLite-fil som kan
-    läggas tillbaka som kassaboken.db vid återställning.
-    """
-    if target.exists():
-        raise HTTPException(409, f"Filen finns redan: {target}")
-    engine = db.get_bind()
-    # VACUUM kan inte köras inuti en transaktion — gå via en rå DBAPI-anslutning.
-    raw = engine.raw_connection()
-    try:
-        cur = raw.cursor()
-        try:
-            cur.execute("VACUUM INTO ?", (str(target),))
-        finally:
-            cur.close()
-    finally:
-        raw.close()
-
-
-def _set_setting(db: Session, key: str, value: str) -> None:
-    setting = db.get(Setting, key)
-    if setting:
-        setting.value = value
-    else:
-        db.add(Setting(key=key, value=value))
-
-
-def _db_path(db: Session) -> Path | None:
-    database = db.get_bind().url.database
-    if not database or database == ":memory:":
-        return None
-    return Path(database)
-
-
 @router.get("/info")
 def backup_info(db: Session = Depends(get_db)) -> dict:
-    path = _db_path(db)
-    last_at = db.get(Setting, "backup_last_at")
-    last_path = db.get(Setting, "backup_last_path")
-    directory = db.get(Setting, "backup_directory")
+    path = backup_service.db_path(db)
     return {
         "db_path": str(path) if path else None,
         "db_size_bytes": path.stat().st_size if path and path.exists() else None,
-        "last_backup_at": last_at.value if last_at else None,
-        "last_backup_path": last_path.value if last_path else None,
-        "backup_directory": directory.value if directory else None,
+        "last_backup_at": backup_service.get_setting(db, backup_service.LAST_AT_KEY),
+        "last_backup_path": backup_service.get_setting(db, backup_service.LAST_PATH_KEY),
+        "last_backup_kind": backup_service.get_setting(db, backup_service.LAST_KIND_KEY),
+        "backup_directory": backup_service.get_setting(db, backup_service.DIRECTORY_KEY),
+        "backup_after_import": backup_service.auto_backup_enabled(db),
     }
 
 
@@ -77,12 +34,13 @@ def backup_info(db: Session = Depends(get_db)) -> dict:
 def download_backup(background: BackgroundTasks, db: Session = Depends(get_db)) -> FileResponse:
     """Ladda ner en säkerhetskopia — webbläsarens spara-dialog väljer plats."""
     tmp_dir = Path(tempfile.mkdtemp(prefix="kassaboken-backup-"))
-    filename = _backup_filename()
+    filename = backup_service.backup_filename()
     target = tmp_dir / filename
-    _vacuum_into(db, target)
+    backup_service.vacuum_into(db, target)
 
-    _set_setting(db, "backup_last_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    _set_setting(db, "backup_last_path", filename)
+    backup_service.set_setting(db, backup_service.LAST_AT_KEY, backup_service.now_stamp())
+    backup_service.set_setting(db, backup_service.LAST_PATH_KEY, filename)
+    backup_service.set_setting(db, backup_service.LAST_KIND_KEY, "download")
     db.commit()
 
     def _cleanup() -> None:
@@ -102,6 +60,7 @@ def download_backup(background: BackgroundTasks, db: Session = Depends(get_db)) 
 
 class BackupRequest(BaseModel):
     directory: str
+    after_import: bool | None = None
 
 
 @router.post("")
@@ -112,31 +71,27 @@ def backup_to_directory(body: BackupRequest, db: Session = Depends(get_db)) -> d
         raise HTTPException(422, "Ange en mapp")
     directory = Path(raw_directory).expanduser()
 
-    db_path = _db_path(db)
     try:
-        directory.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise HTTPException(422, f"Kunde inte skapa mappen: {exc}") from exc
-    if db_path and directory.resolve() == db_path.parent.resolve():
-        raise HTTPException(422, "Välj en annan mapp än databasens egen — annars skyddar kopian inte mot diskfel.")
-
-    target = directory / _backup_filename()
-    try:
-        _vacuum_into(db, target)
-    except HTTPException:
-        raise
+        result = backup_service.write_backup(db, directory)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except FileExistsError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except Exception as exc:  # sqlite3.OperationalError vid t.ex. skrivskyddad mapp
         raise HTTPException(422, f"Säkerhetskopieringen misslyckades: {exc}") from exc
 
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    _set_setting(db, "backup_directory", str(directory))
-    _set_setting(db, "backup_last_at", now)
-    _set_setting(db, "backup_last_path", str(target))
+    if body.after_import is not None:
+        backup_service.set_auto_backup(db, body.after_import)
     db.commit()
+    return result
 
-    return {
-        "ok": True,
-        "path": str(target),
-        "size_bytes": target.stat().st_size,
-        "backed_up_at": now,
-    }
+
+class AutoBackupRequest(BaseModel):
+    enabled: bool
+
+
+@router.put("/after-import")
+def set_after_import(body: AutoBackupRequest, db: Session = Depends(get_db)) -> dict:
+    """Slå på/av den automatiska kopian efter varje import."""
+    backup_service.set_auto_backup(db, body.enabled)
+    return {"backup_after_import": body.enabled}

@@ -12,7 +12,19 @@ type Step =
   | { name: 'wizard'; file: File; result: InspectResult }
   | { name: 'previewing' }
   | { name: 'preview'; file: File; profileId: number; preview: ImportPreview }
-  | { name: 'done'; inserted: number; duplicates: number; skipped: number; links: number }
+  | {
+      name: 'done'
+      inserted: number
+      duplicates: number
+      skipped: number
+      links: number
+      backup: BackupResult | null
+    }
+
+/** Den automatiska kopian efter import — null när ingen mapp är vald. */
+type BackupResult =
+  | { ok: true; path: string }
+  | { ok: false; error: string; directory: string }
 
 const FIELD_LABELS: [string, string][] = [
   ['date', 'Datum'],
@@ -95,6 +107,7 @@ export function ImportPage() {
         duplicates: number
         skipped: number
         suggested_links: number
+        backup: BackupResult | null
       }>('/import/commit', file, { profile_id: String(profileId) })
       invalidate()
       setStep({
@@ -103,6 +116,7 @@ export function ImportPage() {
         duplicates: result.duplicates,
         skipped: result.skipped,
         links: result.suggested_links,
+        backup: result.backup,
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -166,6 +180,17 @@ export function ImportPage() {
               </>
             )}
           </p>
+          {step.backup?.ok === true && (
+            <p className="mt-2 text-xs text-muted">
+              Säkerhetskopian sparades: {step.backup.path}
+            </p>
+          )}
+          {step.backup?.ok === false && (
+            <p className="mt-3 rounded-lg border border-bad/40 bg-bad/10 px-4 py-2 text-xs">
+              Transaktionerna är importerade, men den automatiska säkerhetskopian till{' '}
+              {step.backup.directory} misslyckades: {step.backup.error}
+            </p>
+          )}
           <div className="mt-5 flex justify-center gap-3">
             <button
               onClick={() => setStep({ name: 'idle' })}

@@ -1,5 +1,7 @@
 """Fas 5: kvittning, prenumerationer, insikter, budget, sparande."""
-from app.db.models import Account, ImportBatch, ImportFormatProfile, Transaction
+from sqlalchemy import select
+
+from app.db.models import Account, ImportBatch, ImportFormatProfile, Transaction, TransactionLink
 from app.services import links as links_service
 from app.services import recurring as recurring_service
 from app.services.normalize import normalize_description
@@ -70,12 +72,72 @@ class TestRefundMatching:
         finally:
             session.close()
 
+    def test_refund_with_unrelated_text_suggested(self, db):
+        # banken skriver återbetalningen med helt annan text än köpet —
+        # beloppet och närheten i tid får ändå räcka till ett förslag
+        [(acct, batch)] = _setup(db)
+        _seed_txn(db, acct, batch, "2026-06-04", -300000, "ZALANDO SE")
+        _seed_txn(db, acct, batch, "2026-06-06", 300000, "ATERBETALNING KORTKOP")
+        assert links_service.suggest_refunds(db) == 1
+
+    def test_unrelated_text_needs_closeness_in_time(self, db):
+        [(acct, batch)] = _setup(db)
+        _seed_txn(db, acct, batch, "2026-05-01", -300000, "ZALANDO SE")
+        _seed_txn(db, acct, batch, "2026-06-12", 300000, "ATERBETALNING KORTKOP")
+        assert links_service.suggest_refunds(db) == 0
+
+    def test_unrelated_text_needs_a_notable_amount(self, db):
+        [(acct, batch)] = _setup(db)
+        _seed_txn(db, acct, batch, "2026-06-04", -9900, "PRESSBYRAN CITY")
+        _seed_txn(db, acct, batch, "2026-06-06", 9900, "SWISH ANNA ANDERSSON")
+        assert links_service.suggest_refunds(db) == 0
+
+    def test_text_match_outranks_amount_only_match(self, db):
+        """Två kandidater till samma köp — handlarträffen ska vinna."""
+        [(acct, batch)] = _setup(db)
+        buy = _seed_txn(db, acct, batch, "2026-06-04", -300000, "ELGIGANTEN STOCKHOLM")
+        _seed_txn(db, acct, batch, "2026-06-05", 300000, "INSATTNING")
+        real = _seed_txn(db, acct, batch, "2026-06-09", 300000, "ELGIGANTEN STOCKHOLM")
+        assert links_service.suggest_refunds(db) == 1
+        [link] = list(db.scalars(select(TransactionLink)))
+        assert {link.txn_a_id, link.txn_b_id} == {buy.id, real.id}
+
     def test_transfer_between_accounts(self, db):
         [(a1, b1), (a2, b2)] = _setup(db, 2)
         _seed_txn(db, a1, b1, "2026-06-05", -500000, "Överföring till sparkonto")
         _seed_txn(db, a2, b2, "2026-06-05", 500000, "Överföring från lönekonto")
         created = links_service.suggest_refunds(db)
         assert created == 1
+
+
+class TestManualLinking:
+    """Hittar inte automatiken paret går det att peka ut det för hand."""
+
+    def test_manual_refund_link_confirms_directly(self, db, client):
+        [(acct, batch)] = _setup(db)
+        buy = _seed_txn(db, acct, batch, "2026-06-04", -300000, "OKAND BUTIK")
+        back = _seed_txn(db, acct, batch, "2026-06-06", 300000, "INSATTNING")
+        db.commit()
+
+        res = client.post(
+            "/api/links", json={"txn_a_id": buy.id, "txn_b_id": back.id, "kind": "refund"}
+        )
+        assert res.status_code == 201
+        [link] = client.get("/api/links/confirmed").json()
+        assert link["kind"] == "refund"
+        assert {link["txn_a"]["id"], link["txn_b"]["id"]} == {buy.id, back.id}
+
+    def test_amounts_must_cancel_out(self, db, client):
+        [(acct, batch)] = _setup(db)
+        buy = _seed_txn(db, acct, batch, "2026-06-04", -300000, "OKAND BUTIK")
+        partial = _seed_txn(db, acct, batch, "2026-06-06", 250000, "INSATTNING")
+        db.commit()
+
+        res = client.post(
+            "/api/links", json={"txn_a_id": buy.id, "txn_b_id": partial.id, "kind": "refund"}
+        )
+        assert res.status_code == 422
+        assert "ta ut varandra" in res.json()["detail"]
 
 
 class TestRecurring:
