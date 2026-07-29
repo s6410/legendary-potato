@@ -18,6 +18,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
 
     from .routers import (
         accounts,
+        backup,
         budgets,
         categories,
         importing,
@@ -42,6 +43,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
         savings.router,
         reports.router,
         settings.router,
+        backup.router,
     ):
         app.include_router(router, prefix="/api")
 
