@@ -103,6 +103,13 @@ def create_manual(body: ManualLink, db: Session = Depends(get_db)) -> dict:
     b = db.get(Transaction, body.txn_b_id)
     if not a or not b or a.id == b.id:
         raise HTTPException(422, "Ogiltiga transaktioner")
+    # Ett bekräftat par räknas bort i sin helhet ur statistiken — går beloppen
+    # inte jämnt ut skulle mellanskillnaden försvinna spårlöst.
+    if a.amount_ore == 0 or a.amount_ore != -b.amount_ore:
+        raise HTTPException(
+            422,
+            "Beloppen måste ta ut varandra exakt — en utgift och en lika stor återbetalning.",
+        )
     confirmed_elsewhere = db.scalar(
         select(TransactionLink).where(
             TransactionLink.txn_a_id.in_([a.id, b.id])

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..db.models import Account, Category, ImportBatch, ImportFormatProfile, Transaction
 from ..deps import get_db
+from ..services import backup as backup_service
 from ..services import links as links_service
 from ..services import rules as rules_service
 from ..services.dedup import assign_hashes, mark_duplicates
@@ -265,12 +266,16 @@ async def commit(
         # två samtidiga commits av överlappande filer — den andra förlorar
         raise HTTPException(409, "Importen kolliderade med en annan pågående import — försök igen")
     suggested_links = links_service.suggest_refunds(db, acct_id)
+    # Kopian tas via en egen anslutning och ser bara committad data — därför
+    # committas importen här istället för först när svaret lämnar routern.
+    db.commit()
     return {
         "batch_id": batch.id,
         "inserted": batch.inserted_count,
         "duplicates": batch.duplicate_count,
         "skipped": len(result.skipped),
         "suggested_links": suggested_links,
+        "backup": backup_service.auto_backup_after_import(db),
     }
 
 

@@ -23,6 +23,9 @@ All data lagras lokalt i en SQLite-databas på din dator. Ingenting lämnar din 
   Varje import kan ångras i efterhand.
 - **Smart kvittning**: återbetalningar och kontoöverföringar matchas automatiskt till par
   som nettas ur statistiken, så ett återköp inte ser ut som både utgift och inkomst.
+  Även återbetalningar som banken skriver med helt annan text än köpet fångas, så länge
+  beloppet tar ut köpet exakt inom ett par veckor. Hittar automatiken ändå inte paret:
+  markera de två raderna under **Transaktioner** och koppla ihop dem för hand.
 - **Dashboard med drill-down**: översikt → kategori → underkategori → transaktionslista.
   Varje diagramklick leder till de underliggande transaktionerna.
 - **Prenumerationsdetektering**: återkommande utgifter hittas automatiskt med rytm,
@@ -39,7 +42,8 @@ All data lagras lokalt i en SQLite-databas på din dator. Ingenting lämnar din 
   prognoskort: scenariobanor med egna procentsatser, målbelopp och milstolpsdatum.
 - **Månadsrapport** (utskriftsvänlig), global sök/filter, CSV-export, mörkt/ljust tema.
 - **Säkerhetskopiering & export till andra tjänster**: säkerhetskopiera hela databasen till
-  valfri mapp (t.ex. molnsynkad) eller ladda ner den via webbläsaren, och exportera alla
+  valfri mapp (t.ex. molnsynkad) eller ladda ner den via webbläsaren — när en mapp är vald
+  tas kopian dessutom automatiskt efter varje import (kan stängas av). Exportera alla
   transaktioner som CSV/Excel i Monarch-format som känns igen automatiskt vid import i
   t.ex. Era Context.
 

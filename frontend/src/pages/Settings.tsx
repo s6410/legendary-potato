@@ -12,7 +12,9 @@ type BackupInfo = {
   db_size_bytes: number | null
   last_backup_at: string | null
   last_backup_path: string | null
+  last_backup_kind: 'manual' | 'import' | 'download' | null
   backup_directory: string | null
+  backup_after_import: boolean
 }
 
 function formatBytes(n: number | null | undefined): string {
@@ -31,6 +33,10 @@ function BackupSection() {
   const backup = useApiMutation((directory: string) =>
     api.send<{ path: string; backed_up_at: string }>('POST', '/backup', { directory }),
   )
+  const setAuto = useApiMutation((enabled: boolean) =>
+    api.send('PUT', '/backup/after-import', { enabled }),
+  )
+  const hasDirectory = Boolean(info?.backup_directory)
 
   return (
     <section className="card p-5">
@@ -41,7 +47,8 @@ function BackupSection() {
         {info?.last_backup_at && (
           <>
             {' '}Senaste kopia: {info.last_backup_at}
-            {info.last_backup_path && <> ({info.last_backup_path})</>}.
+            {info.last_backup_path && <> ({info.last_backup_path})</>}
+            {info.last_backup_kind === 'import' && <> – automatiskt efter import</>}.
           </>
         )}
       </p>
@@ -70,6 +77,23 @@ function BackupSection() {
         Välj en molnsynkad mapp (Dropbox, OneDrive …) eller extern disk — eller använd
         nedladdning och välj plats i webbläsarens spara-dialog.
       </p>
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={info?.backup_after_import ?? true}
+          disabled={!hasDirectory || setAuto.isPending}
+          onChange={(e) => setAuto.mutate(e.target.checked)}
+          className="mt-0.5 h-4 w-4"
+        />
+        <span>
+          Säkerhetskopiera automatiskt efter varje import
+          <span className="block text-xs text-muted">
+            {hasDirectory
+              ? 'En ny kopia sparas i mappen ovan så fort en import bekräftas. Misslyckas den stoppas inte importen — du får en varning i stället.'
+              : 'Kör en första säkerhetskopiering ovan så aktiveras automatiken för den mappen.'}
+          </span>
+        </span>
+      </label>
       {backup.isSuccess && (
         <p className="mt-2 text-xs text-good">Säkerhetskopian sparades: {backup.data.path}</p>
       )}
