@@ -48,7 +48,7 @@ function BackupSection() {
         <input
           value={dir}
           onChange={(e) => setDirInput(e.target.value)}
-          placeholder="Mapp att spara i, t.ex. D:\Backup eller ~/Dropbox/kassaboken"
+          placeholder={'Mapp att spara i, t.ex. D:\\Backup eller ~/Dropbox/kassaboken'}
           className="min-w-64 flex-1 text-sm"
         />
         <button

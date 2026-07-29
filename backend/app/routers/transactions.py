@@ -331,15 +331,15 @@ def export_csv(
 ERA_HEADER = ["Date", "Merchant", "Category", "Account", "Original Statement", "Notes", "Amount", "Tags"]
 
 
-def _era_rows(db: Session) -> list[list[str]]:
+def _era_rows(db: Session):
+    """Generera exportrader strömmande — hela listan behöver aldrig ligga i minnet."""
     cats = {c.id: c for c in db.scalars(select(Category))}
     accounts = {a.id: a.name for a in db.scalars(select(Account))}
-    rows = []
     for t in db.scalars(
         select(Transaction).order_by(Transaction.booked_date.asc(), Transaction.id.asc())
     ):
         cat = cats.get(t.category_id)
-        rows.append([
+        yield [
             t.booked_date,
             t.description_norm or t.description_raw,
             cat.name if cat else "",
@@ -348,8 +348,7 @@ def _era_rows(db: Session) -> list[list[str]]:
             t.note or "",
             f"{t.amount_ore / 100:.2f}",
             t.member or "",
-        ])
-    return rows
+        ]
 
 
 @router.get("/export-era.csv")

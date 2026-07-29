@@ -69,6 +69,11 @@ class TestBackup:
         assert info["backup_directory"] == str(target_dir)
         assert info["last_backup_path"] == body["path"]
 
+    def test_empty_or_whitespace_directory_rejected(self, client):
+        for directory in ("", "   "):
+            res = client.post("/api/backup", json={"directory": directory})
+            assert res.status_code == 422, directory
+
     def test_backup_to_db_own_directory_rejected(self, client, db):
         db_dir = str(client.get("/api/backup/info").json()["db_path"]).rsplit("/", 1)[0]
         res = client.post("/api/backup", json={"directory": db_dir})

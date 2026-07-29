@@ -107,9 +107,10 @@ class BackupRequest(BaseModel):
 @router.post("")
 def backup_to_directory(body: BackupRequest, db: Session = Depends(get_db)) -> dict:
     """Spara en säkerhetskopia till en vald mapp på datorn (t.ex. en molnsynkad mapp)."""
-    directory = Path(body.directory.strip()).expanduser()
-    if not str(directory):
+    raw_directory = body.directory.strip()
+    if not raw_directory:
         raise HTTPException(422, "Ange en mapp")
+    directory = Path(raw_directory).expanduser()
 
     db_path = _db_path(db)
     try:
