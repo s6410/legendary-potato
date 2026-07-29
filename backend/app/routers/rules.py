@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..db.models import Account, CategorizationRule, Category, Transaction
 from ..db.models import now_iso
 from ..deps import get_db
+from ..services import builtin_rules as builtin_service
 from ..services import rules as rules_service
 from ..services.categories import category_path
 
@@ -26,6 +27,7 @@ def _dict(r: CategorizationRule, cats: dict, accounts: dict) -> dict:
         "account_name": accounts.get(r.account_id),
         "priority": r.priority,
         "hit_count": r.hit_count,
+        "origin": r.origin,
         "updated_at": r.updated_at,
     }
 
@@ -107,6 +109,8 @@ def update_rule(rule_id: int, body: RulePatch, db: Session = Depends(get_db)) ->
         rule.category_id = body.category_id
     if body.priority is not None:
         rule.priority = body.priority
+    # en redigerad standardregel blir användarens egen — behåller full precedens
+    rule.origin = "user"
     rule.updated_at = now_iso()
     db.flush()
 
@@ -159,3 +163,18 @@ def delete_rule(rule_id: int, clear_transactions: bool = False, db: Session = De
 @router.post("/apply-all")
 def apply_all(db: Session = Depends(get_db)) -> dict:
     return {"affected": rules_service.apply_rules_to_uncategorized(db)}
+
+
+@router.get("/builtin/preview")
+def builtin_preview(db: Session = Depends(get_db)) -> dict:
+    return builtin_service.preview_builtin(db)
+
+
+@router.post("/builtin/activate")
+def builtin_activate(db: Session = Depends(get_db)) -> dict:
+    return builtin_service.activate_builtin(db)
+
+
+@router.post("/builtin/deactivate")
+def builtin_deactivate(db: Session = Depends(get_db)) -> dict:
+    return builtin_service.deactivate_builtin(db)

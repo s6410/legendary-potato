@@ -134,7 +134,23 @@ export interface Rule {
   account_name: string | null
   priority: number
   hit_count: number
+  origin: 'user' | 'builtin'
   updated_at: string
+}
+
+export interface BuiltinRulePreview {
+  match_type: 'exact' | 'prefix' | 'contains'
+  pattern: string
+  category_path: string
+  category_missing: boolean
+  exists: boolean
+  match_count: number
+}
+
+export interface BuiltinPreview {
+  rules: BuiltinRulePreview[]
+  total_match_count: number
+  active: boolean
 }
 
 export interface LinkTxn {

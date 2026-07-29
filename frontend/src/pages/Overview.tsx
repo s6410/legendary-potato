@@ -6,6 +6,7 @@ import {
   useByCategory,
   useCashflow,
   useCashflowForecast,
+  useIncludeRefunds,
   useLinkSuggestions,
   useObservations,
   useSummary,
@@ -38,14 +39,21 @@ export function OverviewPage() {
       setMonth(latest)
     }
   }, [anyTxns])
-  const { data: summary } = useSummary({ period: month })
-  const { data: rootBuckets = [] } = useByCategory({ period: month })
+  const { value: includeRefunds, setValue: setIncludeRefunds } = useIncludeRefunds()
+  const { data: summary } = useSummary({ period: month, include_refunds: includeRefunds })
+  const { data: rootBuckets = [] } = useByCategory({ period: month, include_refunds: includeRefunds })
   const { data: drillBuckets = [] } = useByCategory(
-    drill ? { period: month, parent_id: drill.category_id } : { period: month },
+    drill
+      ? { period: month, parent_id: drill.category_id, include_refunds: includeRefunds }
+      : { period: month, include_refunds: includeRefunds },
   )
-  const { data: trend = [] } = useTrend({ months: 12 })
-  const { data: cashflow = [] } = useCashflow(12)
-  const { data: merchants = [] } = useTopMerchants({ period: month, limit: 8 })
+  const { data: trend = [] } = useTrend({ months: 12, include_refunds: includeRefunds })
+  const { data: cashflow = [] } = useCashflow(12, includeRefunds)
+  const { data: merchants = [] } = useTopMerchants({
+    period: month,
+    limit: 8,
+    include_refunds: includeRefunds,
+  })
   const { data: suggestions = [] } = useLinkSuggestions()
   const { data: observations = [] } = useObservations(month)
   const { data: forecast } = useCashflowForecast(60)
@@ -84,14 +92,24 @@ export function OverviewPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Översikt</h1>
-        <PeriodPicker
-          month={month}
-          onChange={(m) => {
-            touched.current = true
-            setMonth(m)
-            setDrill(null)
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
+            <input
+              type="checkbox"
+              checked={includeRefunds}
+              onChange={(e) => setIncludeRefunds(e.target.checked)}
+            />
+            Inkl. återbetalningar
+          </label>
+          <PeriodPicker
+            month={month}
+            onChange={(m) => {
+              touched.current = true
+              setMonth(m)
+              setDrill(null)
+            }}
+          />
+        </div>
       </div>
 
       {suggestions.length > 0 && (

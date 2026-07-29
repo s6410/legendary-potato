@@ -100,6 +100,7 @@ class CategorizationRule(Base):
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
     priority: Mapped[int] = mapped_column(default=0)
     hit_count: Mapped[int] = mapped_column(default=0)
+    origin: Mapped[str] = mapped_column(default="user")
     updated_at: Mapped[str] = mapped_column(default=now_iso)
     created_at: Mapped[str] = mapped_column(default=now_iso)
 

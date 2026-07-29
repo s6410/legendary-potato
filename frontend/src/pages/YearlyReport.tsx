@@ -2,7 +2,7 @@ import type { EChartsOption } from 'echarts'
 import { useMemo } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { useYearlyReport } from '../api/hooks'
+import { useIncludeRefunds, useYearlyReport } from '../api/hooks'
 import { AmountText } from '../components/AmountText'
 import { EChart } from '../components/EChart'
 import { formatMonth, formatOre, formatPct } from '../lib/format'
@@ -12,7 +12,8 @@ export function YearlyReportPage() {
   const params = useParams()
   const navigate = useNavigate()
   const year = Number(params.year ?? new Date().getFullYear())
-  const { data: report, isLoading } = useYearlyReport(year)
+  const { value: includeRefunds } = useIncludeRefunds()
+  const { data: report, isLoading } = useYearlyReport(year, includeRefunds)
   const { mode } = useTheme()
   const tokens = useMemo(() => chartTokens(), [mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
