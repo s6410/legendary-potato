@@ -38,6 +38,10 @@ All data lagras lokalt i en SQLite-databas på din dator. Ingenting lämnar din 
   insatt kapital som egen linje så att insättningar aldrig ser ut som avkastning. Med
   prognoskort: scenariobanor med egna procentsatser, målbelopp och milstolpsdatum.
 - **Månadsrapport** (utskriftsvänlig), global sök/filter, CSV-export, mörkt/ljust tema.
+- **Säkerhetskopiering & export till andra tjänster**: säkerhetskopiera hela databasen till
+  valfri mapp (t.ex. molnsynkad) eller ladda ner den via webbläsaren, och exportera alla
+  transaktioner som CSV/Excel i Monarch-format som känns igen automatiskt vid import i
+  t.ex. Era Context.
 
 ## Kom igång
 

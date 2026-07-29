@@ -6,6 +6,107 @@ import type { ImportProfile } from '../api/types'
 import { Modal } from '../components/Modal'
 import { setTheme, useTheme } from '../lib/theme'
 
+type BackupInfo = {
+  db_path: string | null
+  db_size_bytes: number | null
+  last_backup_at: string | null
+  last_backup_path: string | null
+  backup_directory: string | null
+}
+
+function formatBytes(n: number | null | undefined): string {
+  if (n == null) return '–'
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} kB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function BackupSection() {
+  const { data: info } = useQuery({
+    queryKey: ['backup-info'],
+    queryFn: () => api.get<BackupInfo>('/backup/info'),
+  })
+  const [dirInput, setDirInput] = useState<string | null>(null)
+  const dir = dirInput ?? info?.backup_directory ?? ''
+  const backup = useApiMutation((directory: string) =>
+    api.send<{ path: string; backed_up_at: string }>('POST', '/backup', { directory }),
+  )
+
+  return (
+    <section className="card p-5">
+      <h2 className="font-semibold">Säkerhetskopiering</h2>
+      <p className="mt-1 text-xs text-muted">
+        Hela databasen ({formatBytes(info?.db_size_bytes)}) kopieras som en fristående fil.
+        Vid återställning: ersätt <code>kassaboken.db</code> med kopian.
+        {info?.last_backup_at && (
+          <>
+            {' '}Senaste kopia: {info.last_backup_at}
+            {info.last_backup_path && <> ({info.last_backup_path})</>}.
+          </>
+        )}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input
+          value={dir}
+          onChange={(e) => setDirInput(e.target.value)}
+          placeholder={'Mapp att spara i, t.ex. D:\\Backup eller ~/Dropbox/kassaboken'}
+          className="min-w-64 flex-1 text-sm"
+        />
+        <button
+          onClick={() => backup.mutate(dir)}
+          disabled={!dir.trim() || backup.isPending}
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+        >
+          {backup.isPending ? 'Kopierar …' : 'Säkerhetskopiera nu'}
+        </button>
+        <a
+          href="/api/backup/download"
+          className="rounded-lg border border-baseline px-4 py-2 text-sm hover:bg-grid"
+        >
+          Ladda ner kopia …
+        </a>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Välj en molnsynkad mapp (Dropbox, OneDrive …) eller extern disk — eller använd
+        nedladdning och välj plats i webbläsarens spara-dialog.
+      </p>
+      {backup.isSuccess && (
+        <p className="mt-2 text-xs text-good">Säkerhetskopian sparades: {backup.data.path}</p>
+      )}
+      {backup.isError && (
+        <p className="mt-2 text-xs text-bad">{(backup.error as Error).message}</p>
+      )}
+    </section>
+  )
+}
+
+function ExportSection() {
+  return (
+    <section className="card p-5">
+      <h2 className="font-semibold">Exportera till annan tjänst</h2>
+      <p className="mt-1 text-xs text-muted">
+        Alla transaktioner i Monarch-format (Date, Merchant, Category, Account, Original
+        Statement, Notes, Amount, Tags) — känns igen automatiskt av t.ex. Era Context och
+        Monarch Money vid import. Datum som ÅÅÅÅ-MM-DD, punktdecimal, utgifter negativa,
+        hushållsmedlem i Tags-kolumnen.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <a
+          href="/api/transactions/export-era.csv"
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+        >
+          Exportera CSV
+        </a>
+        <a
+          href="/api/transactions/export-era.xlsx"
+          className="rounded-lg border border-baseline px-4 py-2 text-sm hover:bg-grid"
+        >
+          Exportera Excel
+        </a>
+      </div>
+    </section>
+  )
+}
+
 function MembersSection() {
   const { data: settings } = useQuery({
     queryKey: ['settings'],
@@ -194,6 +295,10 @@ export function SettingsPage() {
       </section>
 
       <MembersSection />
+
+      <BackupSection />
+
+      <ExportSection />
 
       <section className="card p-5">
         <h2 className="font-semibold">Om Kassaboken</h2>

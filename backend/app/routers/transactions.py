@@ -323,3 +323,66 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=transaktioner.csv"},
     )
+
+
+# Export för import i andra tjänster (t.ex. Era Context): Monarch-formatet
+# känns igen automatiskt på exakt denna rubrikrad, så kolumnnamn, ordning,
+# ISO-datum, punktdecimal och negativa utgifter får inte ändras.
+ERA_HEADER = ["Date", "Merchant", "Category", "Account", "Original Statement", "Notes", "Amount", "Tags"]
+
+
+def _era_rows(db: Session):
+    """Generera exportrader strömmande — hela listan behöver aldrig ligga i minnet."""
+    cats = {c.id: c for c in db.scalars(select(Category))}
+    accounts = {a.id: a.name for a in db.scalars(select(Account))}
+    for t in db.scalars(
+        select(Transaction).order_by(Transaction.booked_date.asc(), Transaction.id.asc())
+    ):
+        cat = cats.get(t.category_id)
+        yield [
+            t.booked_date,
+            t.description_norm or t.description_raw,
+            cat.name if cat else "",
+            accounts.get(t.account_id, ""),
+            t.description_raw,
+            t.note or "",
+            f"{t.amount_ore / 100:.2f}",
+            t.member or "",
+        ]
+
+
+@router.get("/export-era.csv")
+def export_era_csv(db: Session = Depends(get_db)) -> StreamingResponse:
+    """Alla transaktioner som CSV i Monarch-format, redo för import i Era Context m.fl."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(ERA_HEADER)
+    writer.writerows(_era_rows(db))
+    buf.seek(0)
+    # Utan BOM: formatigenkänningen hos mottagaren matchar på exakt rubrikrad.
+    return StreamingResponse(
+        iter([buf.getvalue().encode("utf-8")]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=kassaboken-era-export.csv"},
+    )
+
+
+@router.get("/export-era.xlsx")
+def export_era_xlsx(db: Session = Depends(get_db)) -> StreamingResponse:
+    """Samma export som Excel-arbetsbok, för granskning innan import."""
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Transaktioner"
+    ws.append(ERA_HEADER)
+    for row in _era_rows(db):
+        ws.append(row[:6] + [float(row[6])] + row[7:])
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return StreamingResponse(
+        out,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=kassaboken-era-export.xlsx"},
+    )
