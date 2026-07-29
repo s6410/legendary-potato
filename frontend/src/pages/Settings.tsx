@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { api, useAccounts, useApiMutation } from '../api/hooks'
+import { api, useAccounts, useApiMutation, useVersion } from '../api/hooks'
 import type { ImportProfile } from '../api/types'
 import { Modal } from '../components/Modal'
+import { RUNNING_BUILD, stalenessMessage, versionLabel } from '../components/VersionBadge'
 import { setTheme, useTheme } from '../lib/theme'
 
 type BackupInfo = {
@@ -103,6 +104,45 @@ function ExportSection() {
           Exportera Excel
         </a>
       </div>
+    </section>
+  )
+}
+
+function VersionCard() {
+  const { data: version } = useVersion()
+  const stale = stalenessMessage(version)
+  const running = RUNNING_BUILD
+
+  return (
+    <section className="card p-5">
+      <h2 className="font-semibold">Version</h2>
+      <p className="mt-1 text-xs text-muted">
+        Byggnumret räknas upp automatiskt vid varje ny version. Stämmer inte sidan med koden
+        på disken syns en varning här och i sidopanelen.
+      </p>
+      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        <dt className="text-muted">Sidan du ser</dt>
+        <dd>
+          {versionLabel()} · byggd {new Date(running.built_at).toLocaleString('sv-SE')} · commit{' '}
+          {running.commit}
+          {running.dirty && ' (med lokala ändringar)'}
+        </dd>
+        <dt className="text-muted">Koden på disken</dt>
+        <dd>
+          {version?.source.build ? `bygge ${version.source.build}` : 'okänt'}
+          {version?.source.commit && ` · commit ${version.source.commit}`}
+          {version?.source.dirty && ' (med lokala ändringar)'}
+        </dd>
+        <dt className="text-muted">Servern startades</dt>
+        <dd>{version?.backend_started_at ?? '–'}</dd>
+      </dl>
+      {stale ? (
+        <div className="mt-3 rounded-lg bg-warn/15 p-3 text-sm text-warn">
+          <strong>⚠ {stale.text}.</strong> {stale.hint}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-good">✓ Du kör senaste byggda versionen.</p>
+      )}
     </section>
   )
 }
@@ -299,6 +339,8 @@ export function SettingsPage() {
       <BackupSection />
 
       <ExportSection />
+
+      <VersionCard />
 
       <section className="card p-5">
         <h2 className="font-semibold">Om Kassaboken</h2>

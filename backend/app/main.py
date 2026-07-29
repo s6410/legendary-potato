@@ -1,15 +1,12 @@
 """FastAPI-app för Kassaboken. `create_app()` används av både run.py och tester."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db.engine import create_session_factory
-
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+from .paths import FRONTEND_DIST
 
 
 def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastAPI:
@@ -29,6 +26,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
         savings,
         settings,
         transactions,
+        version,
     )
 
     for router in (
@@ -44,6 +42,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
         reports.router,
         settings.router,
         backup.router,
+        version.router,
     ):
         app.include_router(router, prefix="/api")
 

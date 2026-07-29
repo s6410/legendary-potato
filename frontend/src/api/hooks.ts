@@ -29,6 +29,7 @@ import type {
   Target,
   TrendPoint,
   TxnPage,
+  VersionInfo,
 } from './types'
 
 // ----------------------------------------------------------------- läsning
@@ -167,6 +168,15 @@ export const useRebalance = (contributionOre: number, accountId?: number) =>
         contribution_ore: contributionOre,
         ...(accountId != null ? { account_id: accountId } : {}),
       }),
+  })
+
+/** Versionsläget hos servern — pollas så att varningen försvinner efter ombyggnad. */
+export const useVersion = () =>
+  useQuery({
+    queryKey: ['version'],
+    queryFn: () => get<VersionInfo>('/version'),
+    refetchInterval: 60_000,
+    retry: false,
   })
 
 export const useYearlyReport = (year: number) =>

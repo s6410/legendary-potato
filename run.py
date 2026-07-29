@@ -22,13 +22,43 @@ DIST = FRONTEND / "dist"
 HOST, PORT = "127.0.0.1", 8014
 
 
+NPM = "npm.cmd" if sys.platform == "win32" else "npm"
+
+# Filer/mappar vars ändringar kräver ett nytt frontend-bygge.
+FRONTEND_SOURCES = ("src", "index.html", "package.json", "package-lock.json", "vite.config.ts")
+
+
+def newest_mtime(paths) -> float:
+    newest = 0.0
+    for path in paths:
+        if path.is_file():
+            newest = max(newest, path.stat().st_mtime)
+        elif path.is_dir():
+            for child in path.rglob("*"):
+                if child.is_file():
+                    newest = max(newest, child.stat().st_mtime)
+    return newest
+
+
+def frontend_needs_build() -> bool:
+    """Sant om bygget saknas eller är äldre än källkoden — annars visas gammal kod."""
+    index = DIST / "index.html"
+    if not index.is_file():
+        return True
+    return newest_mtime(FRONTEND / name for name in FRONTEND_SOURCES) > index.stat().st_mtime
+
+
+def build_frontend() -> None:
+    if not FRONTEND.joinpath("node_modules").is_dir():
+        print("Installerar frontend-paket (kräver Node.js, engångsjobb)...")
+        subprocess.run([NPM, "ci"], cwd=FRONTEND, check=True)
+    print("Bygger frontend...")
+    subprocess.run([NPM, "run", "build"], cwd=FRONTEND, check=True)
+
+
 def ensure_frontend_built() -> None:
-    if DIST.joinpath("index.html").is_file():
-        return
-    print("Frontend är inte byggd — bygger nu (kräver Node.js, engångsjobb)...")
-    npm = "npm.cmd" if sys.platform == "win32" else "npm"
-    subprocess.run([npm, "ci"], cwd=FRONTEND, check=True)
-    subprocess.run([npm, "run", "build"], cwd=FRONTEND, check=True)
+    if frontend_needs_build():
+        build_frontend()
 
 
 def open_when_ready(url: str) -> None:

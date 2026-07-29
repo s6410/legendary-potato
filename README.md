@@ -60,8 +60,23 @@ webbläsaren. Fungerar likadant på Windows, macOS och Linux.
 
 Databasen hamnar i din användardatamapp (`~/.local/share/kassaboken/` på Linux,
 `~/Library/Application Support/kassaboken/` på macOS, `%APPDATA%\kassaboken\` på Windows).
-Säkerhetskopiera genom att kopiera filen `kassaboken.db`. Sätt miljövariabeln `KASSABOKEN_DB`
-för egen placering.
+Säkerhetskopiera från **Inställningar → Säkerhetskopiering** (eller kopiera `kassaboken.db`).
+Sätt miljövariabeln `KASSABOKEN_DB` för egen placering.
+
+### Uppdatera
+
+```bash
+python update.py
+```
+
+Hämtar ny kod, installerar det som ändrats, bygger om gränssnittet och startar appen.
+`run.py` bygger också om automatiskt när källkoden är nyare än bygget, så du kan inte
+råka köra en gammal version i onödan.
+
+Sidopanelen visar versionen (`v0.1.0 · bygge 42`) och varnar om något är föråldrat:
+bygget saknas eller är äldre än koden, backend behöver startas om, eller webbläsaren
+visar en cachad bundle (ladda om med Ctrl+F5). Fullständiga detaljer finns under
+**Inställningar → Version**. Byggnumret räknas upp automatiskt med git-historiken.
 
 ### Första importen
 
