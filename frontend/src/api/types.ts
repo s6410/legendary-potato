@@ -493,19 +493,47 @@ export interface NetWorthLoanSeries {
   current_ore: number | null
 }
 
+export interface Asset {
+  id: number
+  name: string
+  asset_type: 'home' | 'vehicle' | 'other'
+  note: string | null
+  is_active: boolean
+  value_ore: number | null
+}
+
+export interface AssetValue {
+  id: number
+  value_date: string
+  value_ore: number
+}
+
+export interface NetWorthAssetSeries {
+  asset_id: number
+  name: string
+  asset_type: Asset['asset_type']
+  values: (number | null)[]
+  current_ore: number | null
+}
+
 export interface NetWorth {
   months: string[]
   bank_ore: (number | null)[]
   savings_ore: (number | null)[]
   loans_ore: (number | null)[]
+  assets_ore: (number | null)[]
   net_ore: (number | null)[]
+  liquid_net_ore: (number | null)[]
   bank_accounts: NetWorthBankSeries[]
   loans: NetWorthLoanSeries[]
+  assets: NetWorthAssetSeries[]
   current: {
     bank_ore: number
     savings_ore: number
     loans_ore: number
+    assets_ore: number
     net_ore: number
+    liquid_net_ore: number
     monthly_interest_ore: number
     monthly_amortization_ore: number
   }
