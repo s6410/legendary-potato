@@ -161,6 +161,55 @@ class TestLoansApi:
         assert res.status_code == 422
 
 
+class TestAssetsApi:
+    def test_crud_roundtrip(self, client):
+        res = client.post(
+            "/api/assets",
+            json={
+                "name": "Bostadsrätt", "asset_type": "home",
+                "initial_value_ore": 350000000, "value_date": "2026-06-01",
+            },
+        )
+        assert res.status_code == 201
+        asset = res.json()
+        assert asset["value_ore"] == 350000000
+
+        res = client.patch(f"/api/assets/{asset['id']}", json={"name": "Lägenheten"})
+        assert res.status_code == 200
+        assert res.json()["name"] == "Lägenheten"
+
+        res = client.post(
+            f"/api/assets/{asset['id']}/values",
+            json={"value_date": "2026-07-01", "value_ore": 360000000},
+        )
+        assert res.status_code == 201
+        [a] = client.get("/api/assets").json()
+        assert a["value_ore"] == 360000000
+        assert len(client.get(f"/api/assets/{asset['id']}/values").json()) == 2
+
+        assert client.delete(f"/api/assets/{asset['id']}").status_code == 204
+        assert client.get("/api/assets").json() == []
+
+    def test_same_date_upserts(self, client):
+        asset = client.post("/api/assets", json={"name": "Bil", "asset_type": "vehicle"}).json()
+        client.post(
+            f"/api/assets/{asset['id']}/values",
+            json={"value_date": "2026-06-01", "value_ore": 10000000},
+        )
+        client.post(
+            f"/api/assets/{asset['id']}/values",
+            json={"value_date": "2026-06-01", "value_ore": 9000000},
+        )
+        values = client.get(f"/api/assets/{asset['id']}/values").json()
+        assert [v["value_ore"] for v in values] == [9000000]
+
+    def test_validation(self, client):
+        assert client.post("/api/assets", json={"name": " "}).status_code == 422
+        assert client.post("/api/assets", json={"name": "X", "asset_type": "boat"}).status_code == 422
+        res = client.post("/api/assets", json={"name": "X", "initial_value_ore": -1})
+        assert res.status_code == 422
+
+
 class TestNetWorthSeries:
     def test_assets_minus_liabilities(self, db, client):
         acct, batch = _setup_account(db)
@@ -183,14 +232,25 @@ class TestNetWorthSeries:
                   "initial_balance_ore": 400000, "balance_date": today},
         )
 
+        # bostad: 30 000 kr
+        client.post(
+            "/api/assets",
+            json={"name": "Bostad", "asset_type": "home",
+                  "initial_value_ore": 3000000, "value_date": today},
+        )
+
         nw = client.get("/api/insights/net-worth", params={"months": 3}).json()
         cur = nw["current"]
         assert cur["bank_ore"] == 100000
         assert cur["savings_ore"] == 500000
         assert cur["loans_ore"] == 400000
-        assert cur["net_ore"] == 200000
+        assert cur["assets_ore"] == 3000000
+        assert cur["net_ore"] == 3200000
+        assert cur["liquid_net_ore"] == 200000
         assert cur["monthly_interest_ore"] == net_worth_service.monthly_interest_ore(400000, 3.0)
-        assert nw["net_ore"][-1] == 200000
+        assert nw["net_ore"][-1] == 3200000
+        assert nw["liquid_net_ore"][-1] == 200000
+        assert nw["assets_ore"][-1] == 3000000
         assert nw["sensitivity"]["rate_delta_pct"] == 1.0
         assert nw["sensitivity"]["monthly_interest_ore"] == net_worth_service.monthly_interest_ore(400000, 4.0)
         assert len(nw["projection"]) == 12
@@ -220,6 +280,29 @@ class TestNetWorthSeries:
         )
         nw = client.get("/api/insights/net-worth", params={"months": 2}).json()
         assert nw["current"]["savings_ore"] == 700000
+
+    def test_asset_forward_fills_and_inactive_excluded(self, db, client):
+        today = date.today().isoformat()
+        # värdering för länge sedan framåtfylls till nuläget
+        client.post(
+            "/api/assets",
+            json={"name": "Bostad", "asset_type": "home",
+                  "initial_value_ore": 3000000, "value_date": "2020-01-15"},
+        )
+        inactive = client.post(
+            "/api/assets",
+            json={"name": "Såld bil", "asset_type": "vehicle",
+                  "initial_value_ore": 500000, "value_date": today},
+        ).json()
+        client.patch(f"/api/assets/{inactive['id']}", json={"is_active": False})
+
+        nw = client.get("/api/insights/net-worth", params={"months": 3}).json()
+        assert nw["assets_ore"] == [3000000, 3000000, 3000000]
+        assert nw["current"]["assets_ore"] == 3000000
+        assert [a["name"] for a in nw["assets"]] == ["Bostad"]
+        # inga likvida data alls → likvidt netto är None men totalen finns
+        assert nw["liquid_net_ore"][-1] is None
+        assert nw["net_ore"][-1] == 3000000
 
     def test_credit_card_accounts_excluded(self, db, client):
         acct, batch = _setup_account(db, name="Kreditkort", kind="credit_card")

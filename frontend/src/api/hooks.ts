@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, send, sendFile } from './client'
 import type {
   Account,
+  Asset,
   BudgetItem,
   BuiltinPreview,
   ByMember,
@@ -124,6 +125,9 @@ export const useNetWorth = (months = 24) =>
 
 export const useLoans = () =>
   useQuery({ queryKey: ['loans'], queryFn: () => get<Loan[]>('/loans') })
+
+export const useAssets = () =>
+  useQuery({ queryKey: ['assets'], queryFn: () => get<Asset[]>('/assets') })
 
 export const useSettings = () =>
   useQuery({

@@ -204,5 +204,5 @@ def net_worth(
     months: int = Query(24, ge=1, le=120),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Nettoförmögenhet över tid: bankkonton + sparande − lån."""
+    """Nettoförmögenhet över tid: bankkonton + sparande + övriga tillgångar − lån."""
     return net_worth_svc.net_worth_series(db, months)

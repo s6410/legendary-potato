@@ -218,3 +218,22 @@ class LoanBalance(Base):
     balance_date: Mapped[str]
     balance_ore: Mapped[int]
     created_at: Mapped[str] = mapped_column(default=now_iso)
+
+
+class Asset(Base):
+    __tablename__ = "assets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    asset_type: Mapped[str] = mapped_column(default="home")
+    note: Mapped[str | None]
+    is_active: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[str] = mapped_column(default=now_iso)
+
+
+class AssetValueSnapshot(Base):
+    __tablename__ = "asset_value_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"))
+    value_date: Mapped[str]
+    value_ore: Mapped[int]
+    created_at: Mapped[str] = mapped_column(default=now_iso)

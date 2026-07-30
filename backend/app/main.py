@@ -15,6 +15,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
 
     from .routers import (
         accounts,
+        assets,
         backup,
         budgets,
         categories,
@@ -41,6 +42,7 @@ def create_app(db_path: str | None = None, serve_frontend: bool = True) -> FastA
         budgets.router,
         savings.router,
         loans.router,
+        assets.router,
         reports.router,
         settings.router,
         backup.router,

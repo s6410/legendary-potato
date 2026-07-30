@@ -1,8 +1,8 @@
 import type { EChartsOption } from 'echarts'
 import { useMemo, useState } from 'react'
 
-import { api, useAccounts, useApiMutation, useLoans, useNetWorth } from '../api/hooks'
-import type { Loan, NetWorth } from '../api/types'
+import { api, useAccounts, useApiMutation, useAssets, useLoans, useNetWorth } from '../api/hooks'
+import type { Asset, Loan, NetWorth } from '../api/types'
 import { EChart } from '../components/EChart'
 import { EmptyState } from '../components/EmptyState'
 import { Modal } from '../components/Modal'
@@ -16,21 +16,34 @@ const LOAN_TYPE_LABELS: Record<Loan['loan_type'], string> = {
   other: 'Övrigt lån',
 }
 
+const ASSET_TYPE_LABELS: Record<Asset['asset_type'], string> = {
+  home: 'Bostad',
+  vehicle: 'Fordon',
+  other: 'Övrigt',
+}
+
 export function NetWorthPage() {
   const { data: netWorth } = useNetWorth(24)
   const { data: loans = [] } = useLoans()
+  const { data: assets = [] } = useAssets()
   const { mode } = useTheme()
   const tokens = useMemo(() => chartTokens(), [mode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [loanDialog, setLoanDialog] = useState<Loan | 'new' | null>(null)
   const [balanceLoan, setBalanceLoan] = useState<Loan | null>(null)
   const [registerBalances, setRegisterBalances] = useState(false)
+  const [assetDialog, setAssetDialog] = useState<Asset | 'new' | null>(null)
+  const [valueAsset, setValueAsset] = useState<Asset | null>(null)
 
   const deleteLoan = useApiMutation((id: number) => api.send('DELETE', `/loans/${id}`))
+  const deleteAsset = useApiMutation((id: number) => api.send('DELETE', `/assets/${id}`))
 
   const hasData =
     netWorth &&
-    (netWorth.bank_accounts.length > 0 || netWorth.loans.length > 0 || netWorth.current.savings_ore > 0)
+    (netWorth.bank_accounts.length > 0 ||
+      netWorth.loans.length > 0 ||
+      netWorth.assets.length > 0 ||
+      netWorth.current.savings_ore > 0)
 
   return (
     <div className="flex flex-col gap-5">
@@ -44,6 +57,12 @@ export function NetWorthPage() {
             Registrera saldo
           </button>
           <button
+            onClick={() => setAssetDialog('new')}
+            className="rounded-lg border border-baseline px-3 py-1.5 text-sm hover:bg-grid"
+          >
+            + Ny tillgång
+          </button>
+          <button
             onClick={() => setLoanDialog('new')}
             className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"
           >
@@ -54,9 +73,26 @@ export function NetWorthPage() {
 
       {netWorth && (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <Tile label="Tillgångar" value={netWorth.current.bank_ore + netWorth.current.savings_ore} />
+          <Tile
+            label="Tillgångar"
+            value={netWorth.current.bank_ore + netWorth.current.savings_ore + netWorth.current.assets_ore}
+            sub={
+              netWorth.current.assets_ore > 0
+                ? `varav övriga tillgångar ${formatOre(netWorth.current.assets_ore)}`
+                : undefined
+            }
+          />
           <Tile label="Skulder" value={-netWorth.current.loans_ore} tone={netWorth.current.loans_ore > 0 ? 'bad' : undefined} />
-          <Tile label="Nettoförmögenhet" value={netWorth.current.net_ore} strong />
+          <Tile
+            label="Nettoförmögenhet"
+            value={netWorth.current.net_ore}
+            strong
+            sub={
+              netWorth.current.assets_ore > 0
+                ? `likvid ${formatOre(netWorth.current.liquid_net_ore)}`
+                : undefined
+            }
+          />
           <div className="card px-4 py-3">
             <div className="text-xs font-medium text-muted">Lånekostnad/mån</div>
             <div className="mt-1 text-2xl font-semibold tabular">
@@ -78,7 +114,8 @@ export function NetWorthPage() {
         <div className="card p-4">
           <h2 className="mb-1 font-semibold">Utveckling, 24 månader</h2>
           <p className="mb-2 text-xs text-muted">
-            Bankkonton och sparande som tillgångar, lån som skulder — linjen är netto.
+            Bankkonton, sparande och övriga tillgångar mot lån som skulder. Totalt netto
+            inkluderar allt; likvidt netto är bank + sparande − lån.
           </p>
           <EChart height={360} option={netWorthOption(netWorth!, tokens)} />
         </div>
@@ -146,6 +183,53 @@ export function NetWorthPage() {
         )}
       </div>
 
+      <div className="card p-4">
+        <h2 className="mb-2 font-semibold">Övriga tillgångar</h2>
+        {assets.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted">
+            Inga tillgångar upplagda. Lägg till bostaden för att få med hela förmögenhetsbilden —
+            värdet uppdaterar du själv, t.ex. efter en värdering.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-bord text-left text-xs text-muted">
+                  <th className="px-3 py-2">Namn</th>
+                  <th className="px-3 py-2">Typ</th>
+                  <th className="px-3 py-2 text-right">Aktuellt värde</th>
+                  <th className="px-3 py-2">Anteckning</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {assets.map((a) => (
+                  <tr key={a.id} className="border-b border-bord/50 last:border-0 hover:bg-grid/40">
+                    <td className={`px-3 py-2 font-medium ${a.is_active ? '' : 'text-muted line-through'}`}>
+                      {a.name}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink-2">{ASSET_TYPE_LABELS[a.asset_type]}</td>
+                    <td className="px-3 py-2 text-right tabular">{formatOre(a.value_ore)}</td>
+                    <td className="px-3 py-2 text-xs text-ink-2">{a.note ?? ''}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right text-xs">
+                      <button onClick={() => setValueAsset(a)} className="text-accent hover:underline">
+                        uppdatera värde
+                      </button>
+                      <button onClick={() => setAssetDialog(a)} className="ml-3 text-accent hover:underline">
+                        ändra
+                      </button>
+                      <button onClick={() => deleteAsset.mutate(a.id)} className="ml-3 text-bad hover:underline">
+                        ta bort
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {netWorth && netWorth.bank_accounts.length > 0 && (
         <div className="card p-4">
           <h2 className="mb-2 font-semibold">Kontosaldon</h2>
@@ -174,6 +258,10 @@ export function NetWorthPage() {
       )}
       {balanceLoan && <LoanBalanceDialog loan={balanceLoan} onClose={() => setBalanceLoan(null)} />}
       {registerBalances && <AccountBalancesDialog onClose={() => setRegisterBalances(false)} />}
+      {assetDialog && (
+        <AssetDialog asset={assetDialog === 'new' ? null : assetDialog} onClose={() => setAssetDialog(null)} />
+      )}
+      {valueAsset && <AssetValueDialog asset={valueAsset} onClose={() => setValueAsset(null)} />}
     </div>
   )
 }
@@ -183,11 +271,13 @@ function Tile({
   value,
   strong = false,
   tone,
+  sub,
 }: {
   label: string
   value: number | undefined
   strong?: boolean
   tone?: 'bad'
+  sub?: string
 }) {
   return (
     <div className="card px-4 py-3">
@@ -199,6 +289,7 @@ function Tile({
       >
         {value != null ? formatOre(value) : '–'}
       </div>
+      {sub && <div className="mt-0.5 text-xs text-ink-2">{sub}</div>}
     </div>
   )
 }
@@ -342,6 +433,135 @@ function LoanBalanceDialog({ loan, onClose }: { loan: Loan; onClose: () => void 
   )
 }
 
+function AssetDialog({ asset, onClose }: { asset: Asset | null; onClose: () => void }) {
+  const [name, setName] = useState(asset?.name ?? '')
+  const [assetType, setAssetType] = useState<Asset['asset_type']>(asset?.asset_type ?? 'home')
+  const [valueText, setValueText] = useState('')
+  const [note, setNote] = useState(asset?.note ?? '')
+  const [isActive, setIsActive] = useState(asset?.is_active ?? true)
+
+  const valueOre = parseKr(valueText)
+  const valid = name.trim() !== '' && (valueOre == null || valueOre >= 0)
+
+  const save = useApiMutation(
+    () =>
+      asset
+        ? api.send('PATCH', `/assets/${asset.id}`, {
+            name,
+            asset_type: assetType,
+            note,
+            is_active: isActive,
+          })
+        : api.send('POST', '/assets', {
+            name,
+            asset_type: assetType,
+            ...(note ? { note } : {}),
+            ...(valueOre != null ? { initial_value_ore: valueOre } : {}),
+          }),
+    onClose,
+  )
+
+  return (
+    <Modal title={asset ? 'Ändra tillgång' : 'Ny tillgång'} onClose={onClose}>
+      <div className="flex flex-col gap-3 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Namn</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="t.ex. Bostadsrätt Storgatan" autoFocus />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Typ</span>
+          <select value={assetType} onChange={(e) => setAssetType(e.target.value as Asset['asset_type'])}>
+            {Object.entries(ASSET_TYPE_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!asset && (
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Aktuellt värde (kr)</span>
+            <input value={valueText} onChange={(e) => setValueText(e.target.value)} placeholder="3 500 000" inputMode="decimal" />
+          </label>
+        )}
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Anteckning (valfritt)</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="t.ex. senast värderad 2026" />
+        </label>
+        {asset && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+            <span>Räknas med i förmögenheten</span>
+          </label>
+        )}
+        {save.isError && <span className="text-bad">{(save.error as Error).message}</span>}
+        <div className="mt-2 flex justify-end gap-3">
+          <button onClick={onClose} className="rounded-lg border border-baseline px-4 py-2 hover:bg-grid">
+            Avbryt
+          </button>
+          <button
+            disabled={!valid || save.isPending}
+            onClick={() => save.mutate(undefined)}
+            className="rounded-lg bg-accent px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            Spara
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function AssetValueDialog({ asset, onClose }: { asset: Asset; onClose: () => void }) {
+  const today = new Date().toISOString().slice(0, 10)
+  const [dateText, setDateText] = useState(today)
+  const [valueText, setValueText] = useState(asset.value_ore != null ? String(asset.value_ore / 100) : '')
+  const valueOre = parseKr(valueText)
+
+  const save = useApiMutation(
+    () =>
+      api.send('POST', `/assets/${asset.id}/values`, {
+        value_date: dateText,
+        value_ore: valueOre,
+      }),
+    onClose,
+  )
+
+  return (
+    <Modal title={`Uppdatera värde — ${asset.name}`} onClose={onClose}>
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="text-xs text-muted">
+          Ange tillgångens värde per ett datum, t.ex. efter en ny värdering. Tidigare
+          värderingar sparas som historik.
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Datum</span>
+            <input type="date" value={dateText} onChange={(e) => setDateText(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="font-medium">Värde (kr)</span>
+            <input value={valueText} onChange={(e) => setValueText(e.target.value)} inputMode="decimal" autoFocus />
+          </label>
+        </div>
+        {save.isError && <span className="text-bad">{(save.error as Error).message}</span>}
+        <div className="mt-2 flex justify-end gap-3">
+          <button onClick={onClose} className="rounded-lg border border-baseline px-4 py-2 hover:bg-grid">
+            Avbryt
+          </button>
+          <button
+            disabled={valueOre == null || valueOre < 0 || save.isPending}
+            onClick={() => save.mutate(undefined)}
+            className="rounded-lg bg-accent px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            Spara
+          </button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function AccountBalancesDialog({ onClose }: { onClose: () => void }) {
   const { data: accounts = [] } = useAccounts()
   const today = new Date().toISOString().slice(0, 10)
@@ -410,7 +630,14 @@ function netWorthOption(nw: NetWorth, t: Tokens): EChartsOption {
   return {
     textStyle: { color: t.ink2 },
     legend: {
-      data: ['Bankkonton', 'Sparande', 'Lån', 'Netto'],
+      data: [
+        'Bankkonton',
+        'Sparande',
+        ...(nw.assets.length > 0 ? ['Övriga tillgångar'] : []),
+        'Lån',
+        'Totalt netto',
+        ...(nw.assets.length > 0 ? ['Likvidt netto'] : []),
+      ],
       textStyle: { color: t.ink2, fontSize: 11 },
       top: 0,
       itemWidth: 14,
@@ -457,6 +684,20 @@ function netWorthOption(nw: NetWorth, t: Tokens): EChartsOption {
         itemStyle: { color: t.series[1] },
         symbol: 'none',
       },
+      ...(nw.assets.length > 0
+        ? [
+            {
+              name: 'Övriga tillgångar',
+              type: 'line' as const,
+              stack: 'tillgångar',
+              data: nw.assets_ore.map((v) => v ?? null),
+              areaStyle: { opacity: 0.25, color: t.series[2] },
+              lineStyle: { color: t.series[2], width: 1 },
+              itemStyle: { color: t.series[2] },
+              symbol: 'none' as const,
+            },
+          ]
+        : []),
       {
         name: 'Lån',
         type: 'line',
@@ -467,7 +708,7 @@ function netWorthOption(nw: NetWorth, t: Tokens): EChartsOption {
         symbol: 'none',
       },
       {
-        name: 'Netto',
+        name: 'Totalt netto',
         type: 'line',
         data: nw.net_ore.map((v) => v ?? null),
         lineStyle: { color: t.ink, width: 2 },
@@ -475,6 +716,18 @@ function netWorthOption(nw: NetWorth, t: Tokens): EChartsOption {
         symbol: 'circle',
         symbolSize: 5,
       },
+      ...(nw.assets.length > 0
+        ? [
+            {
+              name: 'Likvidt netto',
+              type: 'line' as const,
+              data: nw.liquid_net_ore.map((v) => v ?? null),
+              lineStyle: { color: t.ink2, width: 2, type: 'dashed' as const },
+              itemStyle: { color: t.ink2 },
+              symbol: 'none' as const,
+            },
+          ]
+        : []),
     ],
   }
 }

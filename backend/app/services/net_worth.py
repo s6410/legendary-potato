@@ -1,4 +1,8 @@
-"""Nettoförmögenhet: bankkonton + sparande − lån, som tidsserie och nuläge.
+"""Nettoförmögenhet: bankkonton + sparande + övriga tillgångar − lån.
+
+Totalt netto (net_ore) inkluderar övriga tillgångar (bostad m.m.); likvidt
+netto (liquid_net_ore) är bank + sparande − lån. Övriga tillgångar värderas
+med manuella snapshots som framåtfylls, samma mönster som lånen.
 
 Banksaldon härleds i första hand ur importerade transaktioners saldokolumn
 (transactions.balance_ore). För konton utan saldokolumn — eller för rättelser —
@@ -18,6 +22,8 @@ from sqlalchemy.orm import Session
 from ..db.models import (
     Account,
     AccountBalanceSnapshot,
+    Asset,
+    AssetValueSnapshot,
     Loan,
     LoanBalance,
     SavingsAccount,
@@ -138,6 +144,15 @@ def savings_value_at(db: Session, as_of: str) -> int | None:
     return sum(latest.values())
 
 
+def asset_value_at(db: Session, asset_id: int, as_of: str) -> int | None:
+    return db.scalar(
+        select(AssetValueSnapshot.value_ore)
+        .where(AssetValueSnapshot.asset_id == asset_id, AssetValueSnapshot.value_date <= as_of)
+        .order_by(AssetValueSnapshot.value_date.desc())
+        .limit(1)
+    )
+
+
 def loan_balance_at(db: Session, loan_id: int, as_of: str) -> int | None:
     return db.scalar(
         select(LoanBalance.balance_ore)
@@ -221,6 +236,20 @@ def net_worth_series(db: Session, months: int = 24) -> dict:
             }
         )
 
+    assets = list(db.scalars(select(Asset).where(Asset.is_active == 1).order_by(Asset.id)))
+    asset_series = []
+    for asset in assets:
+        values = [asset_value_at(db, asset.id, d) for d in dates]
+        asset_series.append(
+            {
+                "asset_id": asset.id,
+                "name": asset.name,
+                "asset_type": asset.asset_type,
+                "values": values,
+                "current_ore": asset_value_at(db, asset.id, today),
+            }
+        )
+
     savings_values = [savings_value_at(db, d) for d in dates]
 
     def col_sum(series: list[dict], i: int) -> int | None:
@@ -231,20 +260,27 @@ def net_worth_series(db: Session, months: int = 24) -> dict:
 
     bank_totals = [col_sum(bank_series, i) for i in range(len(dates))]
     loan_totals = [col_sum(loan_series, i) for i in range(len(dates))]
+    asset_totals = [col_sum(asset_series, i) for i in range(len(dates))]
     net = []
+    liquid_net = []
     for i in range(len(dates)):
-        parts = [bank_totals[i], savings_values[i], loan_totals[i]]
-        if all(p is None for p in parts):
-            net.append(None)
+        liquid_parts = [bank_totals[i], savings_values[i], loan_totals[i]]
+        if all(p is None for p in liquid_parts):
+            liquid_net.append(None)
         else:
-            net.append(
+            liquid_net.append(
                 (bank_totals[i] or 0) + (savings_values[i] or 0) - (loan_totals[i] or 0)
             )
+        if liquid_net[i] is None and asset_totals[i] is None:
+            net.append(None)
+        else:
+            net.append((liquid_net[i] or 0) + (asset_totals[i] or 0))
 
     # nuläge
     current_bank = sum(s["current_ore"] or 0 for s in bank_series)
     current_savings = savings_value_at(db, today) or 0
     current_loans = sum(l["current_ore"] or 0 for l in loan_series)
+    current_assets = sum(a["current_ore"] or 0 for a in asset_series)
     interest_now = sum(
         monthly_interest_ore(l["current_ore"] or 0, loan.interest_rate_pct)
         for l, loan in zip(loan_series, loans)
@@ -282,14 +318,19 @@ def net_worth_series(db: Session, months: int = 24) -> dict:
         "bank_ore": bank_totals,
         "savings_ore": savings_values,
         "loans_ore": loan_totals,
+        "assets_ore": asset_totals,
         "net_ore": net,
+        "liquid_net_ore": liquid_net,
         "bank_accounts": bank_series,
         "loans": loan_series,
+        "assets": asset_series,
         "current": {
             "bank_ore": current_bank,
             "savings_ore": current_savings,
             "loans_ore": current_loans,
-            "net_ore": current_bank + current_savings - current_loans,
+            "assets_ore": current_assets,
+            "net_ore": current_bank + current_savings + current_assets - current_loans,
+            "liquid_net_ore": current_bank + current_savings - current_loans,
             "monthly_interest_ore": interest_now,
             "monthly_amortization_ore": amortization_now,
         },
