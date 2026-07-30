@@ -15,7 +15,7 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 @router.get("/monthly")
-def monthly(month: str, db: Session = Depends(get_db)) -> dict:
+def monthly(month: str, include_refunds: bool = False, db: Session = Depends(get_db)) -> dict:
     if len(month) != 7:
         raise HTTPException(422, "Ange month=YYYY-MM")
     f, t = svc.month_range(month)
@@ -25,7 +25,7 @@ def monthly(month: str, db: Session = Depends(get_db)) -> dict:
     cats = {c.id: c for c in db.scalars(select(Category))}
     accounts = {a.id: a.name for a in db.scalars(select(Account))}
     # samma filtrering som all annan statistik (inkl. överföringskategorier)
-    analysis_rows = svc._analysis_rows(db, f, t)
+    analysis_rows = svc._analysis_rows(db, f, t, include_refunds)
     biggest = [
         {
             "id": txn.id,
@@ -48,19 +48,19 @@ def monthly(month: str, db: Session = Depends(get_db)) -> dict:
 
     return {
         "month": month,
-        "summary": svc.summary(db, f, t),
-        "previous_summary": svc.summary(db, pf, pt),
-        "by_category": svc.by_category(db, f, t),
-        "top_merchants": svc.top_merchants(db, f, t, 10),
+        "summary": svc.summary(db, f, t, include_refunds),
+        "previous_summary": svc.summary(db, pf, pt, include_refunds),
+        "by_category": svc.by_category(db, f, t, include_refunds=include_refunds),
+        "top_merchants": svc.top_merchants(db, f, t, 10, include_refunds),
         "largest_expenses": biggest,
         "budget": svc.budget_status(db, month),
         "upcoming_recurring": upcoming,
-        "trend": svc.trend(db, 12),
+        "trend": svc.trend(db, 12, include_refunds=include_refunds),
     }
 
 
 @router.get("/yearly")
-def yearly(year: int, db: Session = Depends(get_db)) -> dict:
+def yearly(year: int, include_refunds: bool = False, db: Session = Depends(get_db)) -> dict:
     """"Ditt ekonomiska år" — sammansatt årsberättelse."""
     from sqlalchemy import select as sa_select
 
@@ -69,15 +69,19 @@ def yearly(year: int, db: Session = Depends(get_db)) -> dict:
     f, t = f"{year}-01-01", f"{year}-12-31"
     pf, pt = f"{year - 1}-01-01", f"{year - 1}-12-31"
 
-    months = svc.trend(db, 12, end_month=f"{year}-12")
-    summary = svc.summary(db, f, t)
-    prev_summary = svc.summary(db, pf, pt)
+    months = svc.trend(db, 12, include_refunds=include_refunds, end_month=f"{year}-12")
+    summary = svc.summary(db, f, t, include_refunds)
+    prev_summary = svc.summary(db, pf, pt, include_refunds)
 
     current_cats = {
-        b["category_id"]: b for b in svc.by_category(db, f, t) if b["kind"] == "expense"
+        b["category_id"]: b
+        for b in svc.by_category(db, f, t, include_refunds=include_refunds)
+        if b["kind"] == "expense"
     }
     prev_cats = {
-        b["category_id"]: b for b in svc.by_category(db, pf, pt) if b["kind"] == "expense"
+        b["category_id"]: b
+        for b in svc.by_category(db, pf, pt, include_refunds=include_refunds)
+        if b["kind"] == "expense"
     }
     changes = []
     for cid, bucket in current_cats.items():
@@ -104,7 +108,9 @@ def yearly(year: int, db: Session = Depends(get_db)) -> dict:
     if biggest_month:
         bf, bt = svc.month_range(biggest_month["month"])
         month_cats = [
-            b for b in svc.by_category(db, bf, bt) if b["kind"] == "expense" and b["amount_ore"] < 0
+            b
+            for b in svc.by_category(db, bf, bt, include_refunds=include_refunds)
+            if b["kind"] == "expense" and b["amount_ore"] < 0
         ]
         if month_cats:
             biggest_month_top_category = month_cats[0]
@@ -156,7 +162,7 @@ def yearly(year: int, db: Session = Depends(get_db)) -> dict:
         "category_changes": changes[:8],
         "biggest_month": biggest_month,
         "biggest_month_top_category": biggest_month_top_category,
-        "top_merchants": svc.top_merchants(db, f, t, 10),
+        "top_merchants": svc.top_merchants(db, f, t, 10, include_refunds),
         "subscriptions_active": active,
         "subscriptions_cancelled": cancelled,
         "subscriptions_cancelled_savings_ore": cancelled_savings,

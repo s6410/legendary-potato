@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { useMonthlyReport } from '../api/hooks'
+import { useIncludeRefunds, useMonthlyReport } from '../api/hooks'
 import { AmountText } from '../components/AmountText'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { currentMonth, formatDate, formatMonth, formatOre, formatPct } from '../lib/format'
@@ -9,7 +9,8 @@ export function ReportPage() {
   const params = useParams()
   const navigate = useNavigate()
   const month = params.month ?? currentMonth()
-  const { data: report, isLoading } = useMonthlyReport(month)
+  const { value: includeRefunds } = useIncludeRefunds()
+  const { data: report, isLoading } = useMonthlyReport(month, includeRefunds)
 
   return (
     <div className="mx-auto max-w-3xl">

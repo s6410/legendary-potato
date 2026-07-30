@@ -1,6 +1,7 @@
 """Regelmotor: matchning av description_norm mot användarens regler.
 
 Precedens (första träff vinner):
+  0. användarens regler före inbyggda standardregler (origin)
   1. exact — kontospecifik före global
   2. prefix — längsta mönster först, kontospecifik före global
   3. contains — längsta mönster först, kontospecifik före global
@@ -26,6 +27,7 @@ def load_rules(db: Session, account_id: int | None = None) -> list[Categorizatio
     rules = list(db.scalars(stmt))
     rules.sort(
         key=lambda r: (
+            0 if r.origin == "user" else 1,          # användarregler före standardregler
             _TYPE_ORDER.get(r.match_type, 9),
             0 if r.account_id is not None else 1,   # kontospecifik före global
             -len(r.pattern),
@@ -75,25 +77,36 @@ def apply_rules_to_uncategorized(db: Session, account_id: int | None = None) -> 
 
 
 def apply_single_rule(db: Session, rule: CategorizationRule) -> int:
-    """Applicera EN regel på transaktioner som inte är manuellt kategoriserade
-    och som saknar kategori (eller är regelsatta av samma regel)."""
+    """Applicera EN regel på transaktioner som inte är manuellt kategoriserade.
+
+    Rader som hålls av en annan regel omprövas med full precedens — de flyttas
+    bara hit om den nya regeln faktiskt vinner (t.ex. en användarregel som ska
+    ta över från en inbyggd standardregel)."""
     stmt = select(Transaction).where(
         (Transaction.category_source.is_(None))
         | (Transaction.category_id.is_(None))
-        | (Transaction.applied_rule_id == rule.id)
+        | (Transaction.category_source == "rule")
     )
     if rule.account_id is not None:
         stmt = stmt.where(Transaction.account_id == rule.account_id)
+    all_rules: list[CategorizationRule] | None = None
     affected = 0
     for txn in db.scalars(stmt):
         if txn.category_source == "manual":
             continue
-        if match_rule([rule], txn.description_norm, txn.account_id):
-            if txn.category_id != rule.category_id:
-                txn.category_id = rule.category_id
-                txn.category_source = "rule"
-                txn.applied_rule_id = rule.id
-                affected += 1
+        if not match_rule([rule], txn.description_norm, txn.account_id):
+            continue
+        if txn.applied_rule_id is not None and txn.applied_rule_id != rule.id:
+            if all_rules is None:
+                all_rules = load_rules(db)
+            winner = match_rule(all_rules, txn.description_norm, txn.account_id)
+            if winner is None or winner.id != rule.id:
+                continue
+        if txn.category_id != rule.category_id or txn.applied_rule_id != rule.id:
+            txn.category_id = rule.category_id
+            txn.category_source = "rule"
+            txn.applied_rule_id = rule.id
+            affected += 1
     if affected:
         rule.hit_count += affected
     return affected

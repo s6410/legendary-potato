@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import { api, useAccounts, useApiMutation, useVersion } from '../api/hooks'
+import { api, useAccounts, useApiMutation, useIncludeRefunds, useVersion } from '../api/hooks'
 import type { ImportProfile } from '../api/types'
 import { Modal } from '../components/Modal'
 import { RUNNING_BUILD, stalenessMessage, versionLabel } from '../components/VersionBadge'
@@ -225,6 +225,31 @@ function MembersSection() {
   )
 }
 
+function StatisticsSection() {
+  const { value, setValue, isPending } = useIncludeRefunds()
+  return (
+    <section className="card p-5">
+      <h2 className="font-semibold">Statistik</h2>
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={value}
+          disabled={isPending}
+          onChange={(e) => setValue(e.target.checked)}
+          className="mt-0.5 h-4 w-4"
+        />
+        <span>
+          Räkna med återbetalningar i statistiken
+          <span className="block text-xs text-muted">
+            Normalt döljs båda benen i bekräftade återbetalningspar (köpet och pengarna
+            tillbaka). Slå på för att räkna med dem i inkomster och utgifter.
+          </span>
+        </span>
+      </label>
+    </section>
+  )
+}
+
 export function SettingsPage() {
   const { pref } = useTheme()
   const { data: accounts = [] } = useAccounts()
@@ -359,6 +384,8 @@ export function SettingsPage() {
       </section>
 
       <MembersSection />
+
+      <StatisticsSection />
 
       <BackupSection />
 

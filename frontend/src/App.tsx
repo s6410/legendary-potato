@@ -14,6 +14,7 @@ const NAV = [
   { to: '/hushall', label: 'Hushåll', icon: '⚭' },
   { to: '/budget', label: 'Budget', icon: '◔' },
   { to: '/sparande', label: 'Sparande', icon: '⛁' },
+  { to: '/formogenhet', label: 'Förmögenhet', icon: '◆' },
   { to: '/rapport', label: 'Månadsrapport', icon: '▤' },
   { to: '/kategorier', label: 'Kategorier', icon: '⊞' },
   { to: '/regler', label: 'Regler', icon: '⚙' },

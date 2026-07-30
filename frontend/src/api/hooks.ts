@@ -4,6 +4,7 @@ import { get, send, sendFile } from './client'
 import type {
   Account,
   BudgetItem,
+  BuiltinPreview,
   ByMember,
   CashflowForecast,
   Observation,
@@ -17,8 +18,10 @@ import type {
   ImportPreview,
   InspectResult,
   LinkSuggestion,
+  Loan,
   Merchant,
   MonthlyReport,
+  NetWorth,
   RecurringSeries,
   Rule,
   SavingsAccount,
@@ -59,10 +62,11 @@ export const useByCategory = (params: Record<string, unknown>) =>
 export const useTrend = (params: Record<string, unknown> = {}) =>
   useQuery({ queryKey: ['trend', params], queryFn: () => get<TrendPoint[]>('/insights/trend', params) })
 
-export const useCashflow = (months = 12) =>
+export const useCashflow = (months = 12, includeRefunds = false) =>
   useQuery({
-    queryKey: ['cashflow', months],
-    queryFn: () => get<TrendPoint[]>('/insights/cashflow', { months }),
+    queryKey: ['cashflow', months, includeRefunds],
+    queryFn: () =>
+      get<TrendPoint[]>('/insights/cashflow', { months, include_refunds: includeRefunds }),
   })
 
 export const useTopMerchants = (params: Record<string, unknown>) =>
@@ -78,6 +82,12 @@ export const useForecast = () =>
   useQuery({ queryKey: ['forecast'], queryFn: () => get<Forecast>('/insights/forecast') })
 
 export const useRules = () => useQuery({ queryKey: ['rules'], queryFn: () => get<Rule[]>('/rules') })
+
+export const useBuiltinRulesPreview = () =>
+  useQuery({
+    queryKey: ['rules', 'builtin-preview'],
+    queryFn: () => get<BuiltinPreview>('/rules/builtin/preview'),
+  })
 
 export const useLinkSuggestions = () =>
   useQuery({ queryKey: ['links', 'suggestions'], queryFn: () => get<LinkSuggestion[]>('/links/suggestions') })
@@ -106,6 +116,15 @@ export const useDrift = () =>
 export const useTargets = () =>
   useQuery({ queryKey: ['savings', 'targets'], queryFn: () => get<Target[]>('/savings/targets') })
 
+export const useNetWorth = (months = 24) =>
+  useQuery({
+    queryKey: ['net-worth', months],
+    queryFn: () => get<NetWorth>('/insights/net-worth', { months }),
+  })
+
+export const useLoans = () =>
+  useQuery({ queryKey: ['loans'], queryFn: () => get<Loan[]>('/loans') })
+
 export const useSettings = () =>
   useQuery({
     queryKey: ['settings'],
@@ -133,10 +152,11 @@ export const useSavingsPlanSummary = (rates: number[], goalOre?: number | null) 
     placeholderData: (prev) => prev,
   })
 
-export const useMonthlyReport = (month: string) =>
+export const useMonthlyReport = (month: string, includeRefunds = false) =>
   useQuery({
-    queryKey: ['report', month],
-    queryFn: () => get<MonthlyReport>('/reports/monthly', { month }),
+    queryKey: ['report', month, includeRefunds],
+    queryFn: () =>
+      get<MonthlyReport>('/reports/monthly', { month, include_refunds: includeRefunds }),
   })
 
 export const useObservations = (month: string) =>
@@ -179,10 +199,11 @@ export const useVersion = () =>
     retry: false,
   })
 
-export const useYearlyReport = (year: number) =>
+export const useYearlyReport = (year: number, includeRefunds = false) =>
   useQuery({
-    queryKey: ['yearly-report', year],
-    queryFn: () => get<YearlyReport>('/reports/yearly', { year }),
+    queryKey: ['yearly-report', year, includeRefunds],
+    queryFn: () =>
+      get<YearlyReport>('/reports/yearly', { year, include_refunds: includeRefunds }),
   })
 
 // --------------------------------------------------------------- mutationer
@@ -205,6 +226,19 @@ export const useApiMutation = <TArgs, TResult = unknown>(
       onSuccess?.(result)
     },
   })
+}
+
+/**
+ * Inställningen include_refunds som boolean + setter (sparas via /settings).
+ * useApiMutation invaliderar allt, så all statistik hämtas om när värdet ändras.
+ */
+export function useIncludeRefunds() {
+  const { data: settings } = useSettings()
+  const value = settings?.include_refunds === '1'
+  const save = useApiMutation((v: boolean) =>
+    send('PUT', '/settings', { include_refunds: v ? '1' : '0' }),
+  )
+  return { value, setValue: (v: boolean) => save.mutate(v), isPending: save.isPending }
 }
 
 export const api = { get, send, sendFile }

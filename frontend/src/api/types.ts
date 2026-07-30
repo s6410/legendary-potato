@@ -134,7 +134,23 @@ export interface Rule {
   account_name: string | null
   priority: number
   hit_count: number
+  origin: 'user' | 'builtin'
   updated_at: string
+}
+
+export interface BuiltinRulePreview {
+  match_type: 'exact' | 'prefix' | 'contains'
+  pattern: string
+  category_path: string
+  category_missing: boolean
+  exists: boolean
+  match_count: number
+}
+
+export interface BuiltinPreview {
+  rules: BuiltinRulePreview[]
+  total_match_count: number
+  active: boolean
 }
 
 export interface LinkTxn {
@@ -439,4 +455,60 @@ export interface VersionInfo {
   backend_stale: boolean
   backend_source_changed_at: string | null
   backend_started_at: string | null
+}
+
+// --- nettoförmögenhet & lån -------------------------------------------------
+
+export interface AccountBalance {
+  id: number
+  balance_date: string
+  balance_ore: number
+}
+
+export interface Loan {
+  id: number
+  name: string
+  loan_type: 'mortgage' | 'student' | 'car' | 'other'
+  interest_rate_pct: number
+  monthly_amortization_ore: number
+  rate_fixed_until: string | null
+  note: string | null
+  is_active: boolean
+  balance_ore: number | null
+  monthly_interest_ore: number | null
+}
+
+export interface NetWorthBankSeries {
+  account_id: number
+  name: string
+  values: (number | null)[]
+  current_ore: number | null
+  source: 'derived' | 'manual' | 'mixed'
+}
+
+export interface NetWorthLoanSeries {
+  loan_id: number
+  name: string
+  values: (number | null)[]
+  current_ore: number | null
+}
+
+export interface NetWorth {
+  months: string[]
+  bank_ore: (number | null)[]
+  savings_ore: (number | null)[]
+  loans_ore: (number | null)[]
+  net_ore: (number | null)[]
+  bank_accounts: NetWorthBankSeries[]
+  loans: NetWorthLoanSeries[]
+  current: {
+    bank_ore: number
+    savings_ore: number
+    loans_ore: number
+    net_ore: number
+    monthly_interest_ore: number
+    monthly_amortization_ore: number
+  }
+  projection: { month: string; loans_ore: number; interest_ore: number }[]
+  sensitivity: { rate_delta_pct: number; monthly_interest_ore: number }
 }

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from ..db.models import RecurringOverride
 from ..deps import get_db
 from ..services import insights as svc
+from ..services import net_worth as net_worth_svc
 from ..services import recurring as recurring_svc
 
 router = APIRouter(prefix="/insights", tags=["insights"])
@@ -196,3 +197,12 @@ def by_member(
         "unassigned": unassigned,
         "settlement": settlement,
     }
+
+
+@router.get("/net-worth")
+def net_worth(
+    months: int = Query(24, ge=1, le=120),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Nettoförmögenhet över tid: bankkonton + sparande − lån."""
+    return net_worth_svc.net_worth_series(db, months)

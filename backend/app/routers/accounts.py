@@ -1,12 +1,14 @@
 """Konton (transaktionskonton — sparkonton ligger under /savings)."""
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..db.models import Account, Transaction
+from ..db.models import Account, AccountBalanceSnapshot, Transaction
 from ..deps import get_db
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -68,3 +70,69 @@ def delete_account(account_id: int, db: Session = Depends(get_db)) -> None:
     if has_txns:
         raise HTTPException(409, "Kontot har transaktioner — inaktivera det i stället")
     db.delete(account)
+
+
+# --- manuella kontosaldon (för nettoförmögenhetsvyn) ------------------------
+
+
+class BalanceValue(BaseModel):
+    account_id: int
+    balance_ore: int
+
+
+class BalancesIn(BaseModel):
+    balance_date: str
+    values: list[BalanceValue]
+
+
+@router.get("/{account_id}/balances")
+def list_balances(account_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    if not db.get(Account, account_id):
+        raise HTTPException(404, "Kontot finns inte")
+    return [
+        {"id": b.id, "balance_date": b.balance_date, "balance_ore": b.balance_ore}
+        for b in db.scalars(
+            select(AccountBalanceSnapshot)
+            .where(AccountBalanceSnapshot.account_id == account_id)
+            .order_by(AccountBalanceSnapshot.balance_date.desc())
+        )
+    ]
+
+
+@router.post("/balances", status_code=201)
+def add_balances(body: BalancesIn, db: Session = Depends(get_db)) -> dict:
+    try:
+        date.fromisoformat(body.balance_date)
+    except ValueError:
+        raise HTTPException(422, "Ogiltigt datum (använd ÅÅÅÅ-MM-DD)")
+    saved = 0
+    for v in body.values:
+        if not db.get(Account, v.account_id):
+            raise HTTPException(422, f"Konto {v.account_id} finns inte")
+        existing = db.scalar(
+            select(AccountBalanceSnapshot).where(
+                AccountBalanceSnapshot.account_id == v.account_id,
+                AccountBalanceSnapshot.balance_date == body.balance_date,
+            )
+        )
+        if existing:
+            existing.balance_ore = v.balance_ore
+        else:
+            db.add(
+                AccountBalanceSnapshot(
+                    account_id=v.account_id,
+                    balance_date=body.balance_date,
+                    balance_ore=v.balance_ore,
+                )
+            )
+        saved += 1
+    db.flush()
+    return {"saved": saved}
+
+
+@router.delete("/balances/{snapshot_id}", status_code=204)
+def delete_balance(snapshot_id: int, db: Session = Depends(get_db)) -> None:
+    b = db.get(AccountBalanceSnapshot, snapshot_id)
+    if not b:
+        raise HTTPException(404, "Saldot finns inte")
+    db.delete(b)

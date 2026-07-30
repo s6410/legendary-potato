@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { useByMember, useTransactions } from '../api/hooks'
+import { useByMember, useIncludeRefunds, useTransactions } from '../api/hooks'
 import { AmountText } from '../components/AmountText'
 import { EmptyState } from '../components/EmptyState'
 import { PeriodPicker } from '../components/PeriodPicker'
@@ -9,7 +9,8 @@ import { currentMonth, formatOre } from '../lib/format'
 
 export function HouseholdPage() {
   const [month, setMonth] = useState(currentMonth())
-  const { data, isLoading } = useByMember({ period: month })
+  const { value: includeRefunds } = useIncludeRefunds()
+  const { data, isLoading } = useByMember({ period: month, include_refunds: includeRefunds })
 
   // hoppa till senaste månaden med data om innevarande är tom (max en gång)
   const { data: anyTxns } = useTransactions({ page_size: 1 })

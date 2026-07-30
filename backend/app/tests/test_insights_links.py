@@ -192,6 +192,25 @@ class TestInsights:
         ).json()
         assert included["current"]["expenses_ore"] == -350000
 
+    def test_monthly_report_include_refunds(self, db, client):
+        [(acct, batch)] = _setup(db)
+        _seed_txn(db, acct, batch, "2026-06-02", -300000, "BAUHAUS SICKLA")
+        _seed_txn(db, acct, batch, "2026-06-10", 300000, "BAUHAUS SICKLA")
+        _seed_txn(db, acct, batch, "2026-06-15", -50000, "WILLYS")
+        links_service.suggest_refunds(db)
+        db.commit()
+        [sug] = client.get("/api/links/suggestions").json()
+        client.post(f"/api/links/{sug['id']}/confirm")
+
+        netted = client.get("/api/reports/monthly", params={"month": "2026-06"}).json()
+        assert netted["summary"]["expenses_ore"] == -50000
+
+        gross = client.get(
+            "/api/reports/monthly", params={"month": "2026-06", "include_refunds": "true"}
+        ).json()
+        assert gross["summary"]["expenses_ore"] == -350000
+        assert gross["summary"]["income_ore"] == 300000
+
     def test_by_category_rollup_and_drilldown(self, db, client):
         from sqlalchemy import select
 

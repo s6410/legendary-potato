@@ -100,6 +100,7 @@ class CategorizationRule(Base):
     account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
     priority: Mapped[int] = mapped_column(default=0)
     hit_count: Mapped[int] = mapped_column(default=0)
+    origin: Mapped[str] = mapped_column(default="user")
     updated_at: Mapped[str] = mapped_column(default=now_iso)
     created_at: Mapped[str] = mapped_column(default=now_iso)
 
@@ -186,3 +187,34 @@ class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[str | None]
+
+
+class AccountBalanceSnapshot(Base):
+    __tablename__ = "account_balance_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    balance_date: Mapped[str]
+    balance_ore: Mapped[int]
+    created_at: Mapped[str] = mapped_column(default=now_iso)
+
+
+class Loan(Base):
+    __tablename__ = "loans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    loan_type: Mapped[str] = mapped_column(default="mortgage")
+    interest_rate_pct: Mapped[float] = mapped_column(default=0.0)
+    monthly_amortization_ore: Mapped[int] = mapped_column(default=0)
+    rate_fixed_until: Mapped[str | None]
+    note: Mapped[str | None]
+    is_active: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[str] = mapped_column(default=now_iso)
+
+
+class LoanBalance(Base):
+    __tablename__ = "loan_balances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    loan_id: Mapped[int] = mapped_column(ForeignKey("loans.id"))
+    balance_date: Mapped[str]
+    balance_ore: Mapped[int]
+    created_at: Mapped[str] = mapped_column(default=now_iso)
